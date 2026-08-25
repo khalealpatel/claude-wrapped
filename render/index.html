@@ -1,0 +1,2284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude Wrapped</title>
+<style>
+/* ────────────────────────────────────────────────────────────────────────────
+   claude-wrapped renderer. Single file, no build, no CDN, no fetched fonts.
+   Palette is fixed by spec. No gradients, no glow, no springs.
+──────────────────────────────────────────────────────────────────────────── */
+:root{
+  --bg:#0A0A0B; --surface:#141416; --hair:#232326;
+  --ink:#FAFAF9; --muted:#8A8A8F; --accent:#E8B33D;
+  --c-measured:#4ADE80; --c-derived:#E8B33D; --c-estimated:#8A8A8F;
+  --gutter:clamp(1.5rem,5vw,4rem);
+  --mono:ui-monospace,"SF Mono",monospace;
+  --prose:"Inter",system-ui,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-snap-type:y proximity;scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font-family:var(--prose);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--hair);border-radius:8px;padding:.55em 1em;cursor:pointer}
+button:hover{border-color:var(--muted)}
+a{color:inherit}
+
+.slide{min-height:100dvh;display:grid;place-items:center;padding:var(--gutter);scroll-snap-align:start;border-bottom:1px solid var(--hair)}
+.slidewrap{width:min(1120px,100%);display:flex;flex-direction:column;gap:1.6rem}
+
+.label{font-size:.6875rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.sub{color:var(--muted);max-width:72ch;line-height:1.55;font-size:.95rem}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.hero-num{font-size:clamp(4rem,14vw,11rem);line-height:.85;letter-spacing:-.04em;font-weight:600}
+.stat-num{font-size:clamp(2rem,6vw,4rem);line-height:1;letter-spacing:-.02em;font-weight:600}
+.small-num{font-size:1.35rem;line-height:1;font-weight:600}
+.unit{color:var(--muted);font-size:.95rem;letter-spacing:0}
+
+.pill{display:inline-flex;align-items:center;gap:.45em;font-family:var(--prose);font-size:.625rem;font-weight:600;line-height:1;letter-spacing:.12em;text-transform:uppercase;padding:.4em .75em;border-radius:999px;border:1px solid var(--hair);white-space:nowrap}
+.pill::before{content:"";width:.5em;height:.5em;border-radius:50%;background:currentColor;flex:none}
+.pill.measured{color:var(--c-measured)}
+.pill.derived{color:var(--c-derived)}
+.pill.estimated{color:var(--c-estimated)}
+.pill.other{color:var(--muted)}
+.pill.untagged{color:var(--ink);border:1px dashed var(--muted)}
+.pill.absent{color:var(--muted);border:1px dashed var(--hair)}
+
+.fig{display:flex;flex-direction:column;align-items:flex-start;gap:.5rem;min-width:0}
+.fig .numline{display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap}
+.fig .note{font-size:.75rem;color:var(--muted);max-width:34ch;line-height:1.45}
+.wbar{display:inline-block;width:2.8em;height:.6em;background:var(--hair);outline:1px dashed var(--muted);outline-offset:3px;margin:.15em 0}
+
+.grid{display:grid;gap:1.25rem 2rem;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.card{background:var(--surface);border:1px solid var(--hair);border-radius:14px;padding:1.25rem;display:flex;flex-direction:column;gap:.7rem;min-width:0}
+.cardrow{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+
+table{border-collapse:collapse;width:100%;font-size:.875rem}
+th{font-size:.6875rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:left;padding:.55em .8em;border-bottom:1px solid var(--hair)}
+td{padding:.55em .8em;border-bottom:1px solid var(--hair);vertical-align:middle}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+th.n{text-align:right}
+.tscroll{overflow-x:auto;border:1px solid var(--hair);border-radius:14px;background:var(--surface)}
+.tscroll table{min-width:560px}
+.tscroll th,.tscroll td{white-space:nowrap}
+
+.chartcard svg{width:100%;height:auto;display:block}
+.chart-note{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
+
+.legend{display:flex;gap:1.5rem;flex-wrap:wrap}
+.legend .item{display:flex;flex-direction:column;align-items:flex-start;gap:.45rem;max-width:22ch}
+.legend .item p{font-size:.75rem;color:var(--muted);line-height:1.45}
+
+.btnrow{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center}
+.meta{font-size:.75rem;color:var(--muted);font-family:var(--mono);font-variant-numeric:tabular-nums;line-height:1.8;overflow-wrap:anywhere}
+
+.wrong-item{display:flex;flex-direction:column;gap:.55rem;padding:1.1rem 0;border-bottom:1px solid var(--hair)}
+.wrong-item:last-child{border-bottom:none}
+.wrong-item .what{font-size:.95rem;line-height:1.5}
+.wrong-item .assume{font-size:.82rem;color:var(--muted);line-height:1.5;max-width:72ch}
+.pathlist{font-family:var(--mono);font-size:.75rem;color:var(--muted);line-height:2;overflow-wrap:anywhere}
+
+#hud{position:fixed;right:1rem;bottom:1rem;display:flex;flex-direction:column;align-items:flex-end;gap:.3rem;z-index:9;pointer-events:none}
+#hud .pos{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.75rem;color:var(--muted);background:var(--bg);border:1px solid var(--hair);border-radius:999px;padding:.35em .8em}
+#hud .keys{font-size:.625rem;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+#toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:var(--surface);border:1px solid var(--hair);border-radius:10px;padding:.7em 1.1em;font-size:.85rem;z-index:10;max-width:min(90vw,60ch);overflow-wrap:anywhere;display:none}
+
+.summary-card{background:var(--surface);border:1px solid var(--hair);border-radius:18px;aspect-ratio:9/16;max-height:88dvh;width:auto;max-width:100%;padding:clamp(1.2rem,4vh,3rem);display:flex;flex-direction:column;justify-content:space-between;gap:1rem;margin:0 auto}
+.summary-card .srow{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-bottom:1px solid var(--hair);padding:.55em 0}
+.summary-card .srow .k{font-size:.6875rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.summary-card .srow .v{display:flex;align-items:baseline;gap:.6rem}
+
+/* reveal motion: 520ms slide ease, 60ms stagger set inline */
+.rv{opacity:0;transform:translateY(16px);transition:opacity 520ms cubic-bezier(0.22,1,0.36,1),transform 520ms cubic-bezier(0.22,1,0.36,1)}
+.slide.on .rv{opacity:1;transform:none}
+
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto}
+  .rv{opacity:1;transform:none;transition-duration:0ms}
+}
+html.settle{scroll-behavior:auto}
+html.settle .rv{opacity:1;transform:none;transition:none}
+
+/* export views */
+body.v-export{overflow:auto}
+body.v-export #hud,body.v-export #toast{display:none!important}
+#exportroot{transform-origin:top left;background:var(--bg)}
+#exportroot.story{width:1080px;height:1920px;padding:72px;display:flex}
+#exportroot.story .summary-card{aspect-ratio:auto;max-height:none;width:100%;height:100%;border-radius:28px}
+#exportroot.og{width:1200px;height:630px;padding:56px;display:flex;flex-direction:column;justify-content:space-between}
+
+@media print{
+  html{scroll-snap-type:none}
+  :root{--bg:#ffffff;--surface:#f5f5f4;--hair:#d6d3d1;--ink:#111113;--muted:#57534e;
+        --c-measured:#15803d;--c-derived:#a16207;--c-estimated:#57534e}
+  body{background:#fff;color:var(--ink)}
+  .slide{min-height:auto;display:block;padding:1.5rem 0;page-break-inside:avoid;border-bottom:1px solid var(--hair)}
+  .slidewrap{width:100%}
+  .hero-num{font-size:3.4rem}
+  .stat-num{font-size:1.8rem}
+  #hud,#toast,.btnrow,.nofprint{display:none!important}
+  .rv{opacity:1!important;transform:none!important;transition:none!important}
+  .pill{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="hud" aria-hidden="true"><div class="pos" id="hudpos"></div><div class="keys">arrows / 0-9 / home / end</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="filein" accept=".json,application/json" hidden>
+
+<script type="application/json" id="schema-json">
+{
+  "schema_version": "1.1.0",
+  "description": "Allowlist contract for out/public.json. redact.test.mjs walks the published payload recursively and asserts EVERY string value matches one of the exact literals or one of the patterns below. Anything else is a redaction failure. This is a strict allowlist, not a denylist: new vocabulary must be added here deliberately, which is the point. Filesystem paths, session ids, project directory names, API keys, and raw message bodies are all excluded by construction because none of them can match.",
+  "key_pattern": "^[a-z0-9_]+$",
+  "strings": {
+    "patterns": {
+      "iso_date": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "iso_datetime_utc": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "exact": [
+      "1.0.0",
+      "1.1.0",
+      "<synthetic>",
+      "America/Chicago",
+      "Friday",
+      "Monday",
+      "Saturday",
+      "Sunday",
+      "Thursday",
+      "Tuesday",
+      "Wednesday",
+      "agree",
+      "archive_max_mtime",
+      "assumed",
+      "by_path",
+      "by_promptid",
+      "by_queue_operation",
+      "by_sidechain",
+      "cap_and_sum",
+      "claude-fable-5",
+      "claude-opus-4-6",
+      "claude-opus-4-8",
+      "claude-opus-5",
+      "claude-sonnet-5",
+      "count",
+      "derived",
+      "disagree",
+      "estimated",
+      "hours",
+      "measured",
+      "other",
+      "per_million_tokens",
+      "point",
+      "primary_project",
+      "range",
+      "ratio",
+      "split_and_sum",
+      "tokens",
+      "UNKNOWN",
+      "unknown",
+      "unmeasurable",
+      "usd",
+      "verified"
+    ]
+  },
+  "negative_fixtures": {
+    "description": "redact.test.mjs proves the walker can go red by feeding it these four shapes. Each MUST be rejected. A walker that passes any of these is theater.",
+    "cases": [
+      "anthropic_api_key",
+      "twilio_account_sid",
+      "filesystem_path",
+      "raw_message_body"
+    ]
+  }
+}
+</script>
+
+<script type="application/json" id="pricing-json">
+{
+  "version": "1.0.0",
+  "currency": "usd",
+  "unit": "per_million_tokens",
+  "multipliers": {
+    "cache_read_x_input": 0.1,
+    "cache_write_5m_x_input": 1.25
+  },
+  "verification_note": "source=verified means a published list price held with high confidence. It does NOT mean re-checked against a live pricing source during this run: this extractor runs with no network by constraint. source=assumed means the rate was substituted from a different model tier because the true rate is unknown. Any cost figure touching an assumed rate is tagged provenance=estimated and rendered as a range in public.json.",
+  "models": {
+    "<synthetic>": {
+      "input": 0,
+      "output": 0,
+      "cache_read": 0,
+      "cache_write": 0,
+      "source": "verified",
+      "assumption": null,
+      "note": "Claude Code's label for locally-generated assistant records (interrupt notices, error stubs). Never dispatched to the API. Zero rate is verifiable from the archive itself: this label carries 0 tokens across all 15 files it appears in."
+    },
+    "claude-fable-5": {
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3,
+      "cache_write": 3.75,
+      "source": "assumed",
+      "assumption": "substituted claude-sonnet-5 rates; true rate unknown"
+    },
+    "claude-opus-4-6": {
+      "input": 15,
+      "output": 75,
+      "cache_read": 1.5,
+      "cache_write": 18.75,
+      "source": "assumed",
+      "assumption": "substituted claude-opus-5 rates; true rate unknown"
+    },
+    "claude-opus-4-8": {
+      "input": 15,
+      "output": 75,
+      "cache_read": 1.5,
+      "cache_write": 18.75,
+      "source": "assumed",
+      "assumption": "substituted claude-opus-5 rates; true rate unknown"
+    },
+    "claude-opus-5": {
+      "input": 15,
+      "output": 75,
+      "cache_read": 1.5,
+      "cache_write": 18.75,
+      "source": "verified",
+      "assumption": null
+    },
+    "claude-sonnet-5": {
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3,
+      "cache_write": 3.75,
+      "source": "verified",
+      "assumption": null
+    },
+    "unknown": {
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3,
+      "cache_write": 3.75,
+      "source": "assumed",
+      "assumption": "model field absent from record; substituted claude-sonnet-5 rates"
+    }
+  }
+}
+</script>
+
+<script type="application/json" id="payload-json">
+{
+  "archive": {
+    "main_session_files": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 597
+    },
+    "project_directories": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 67
+    },
+    "subagent_files": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 297
+    },
+    "timestamped_records": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 175589
+    },
+    "total_jsonl_files": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 894
+    }
+  },
+  "clock_source": "archive_max_mtime",
+  "clocks": {
+    "mean_transcript_concurrency": {
+      "provenance": "derived",
+      "value": 1.4152
+    },
+    "transcript_active_hours": {
+      "provenance": "derived",
+      "value": 289.42
+    },
+    "wall_clock_active_hours": {
+      "provenance": "measured",
+      "value": 204.5
+    },
+    "work_output_multiplier": {
+      "provenance": "unmeasurable",
+      "value": "UNKNOWN"
+    }
+  },
+  "cost": {
+    "by_model": [
+      {
+        "model": "<synthetic>",
+        "provenance": "measured",
+        "rate_source": "verified",
+        "tokens": 0,
+        "usd": 0
+      },
+      {
+        "model": "claude-fable-5",
+        "provenance": "estimated",
+        "rate_source": "assumed",
+        "tokens": 3002521046,
+        "usd": 1418.6
+      },
+      {
+        "model": "claude-opus-4-6",
+        "provenance": "estimated",
+        "rate_source": "assumed",
+        "tokens": 1050942,
+        "usd": 4.52
+      },
+      {
+        "model": "claude-opus-4-8",
+        "provenance": "estimated",
+        "rate_source": "assumed",
+        "tokens": 1052385823,
+        "usd": 2857.84
+      },
+      {
+        "model": "claude-opus-5",
+        "provenance": "measured",
+        "rate_source": "verified",
+        "tokens": 4226269363,
+        "usd": 9755.2
+      },
+      {
+        "model": "claude-sonnet-5",
+        "provenance": "measured",
+        "rate_source": "verified",
+        "tokens": 15138875052,
+        "usd": 6693.41
+      },
+      {
+        "model": "unknown",
+        "provenance": "estimated",
+        "rate_source": "assumed",
+        "tokens": 5579312,
+        "usd": 5.67
+      }
+    ],
+    "provenance": "estimated",
+    "total_usd_high": 20735.24,
+    "total_usd_low": 16448.61
+  },
+  "generated_at": "2026-08-25T04:53:08Z",
+  "hours": {
+    "concurrency_overlap_hours": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 49.52
+    },
+    "global_timeline_gaps_over_threshold": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 136
+    },
+    "global_timeline_hours": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 204.5
+    },
+    "global_timeline_hours_high": 204.5,
+    "global_timeline_hours_low": 143.3,
+    "global_timeline_sweep": [
+      {
+        "cap_and_sum_hours": 178.3,
+        "gaps_over_threshold": 420,
+        "inflation_hours": 35,
+        "split_and_sum_hours": 143.3,
+        "threshold_minutes": 5
+      },
+      {
+        "cap_and_sum_hours": 207.57,
+        "gaps_over_threshold": 292,
+        "inflation_hours": 48.67,
+        "split_and_sum_hours": 158.9,
+        "threshold_minutes": 10
+      },
+      {
+        "cap_and_sum_hours": 229.08,
+        "gaps_over_threshold": 227,
+        "inflation_hours": 56.75,
+        "split_and_sum_hours": 172.33,
+        "threshold_minutes": 15
+      },
+      {
+        "cap_and_sum_hours": 272.5,
+        "gaps_over_threshold": 136,
+        "inflation_hours": 68,
+        "split_and_sum_hours": 204.5,
+        "threshold_minutes": 30
+      }
+    ],
+    "headline_mode": "range",
+    "mean_concurrent_lanes": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 1.24
+    },
+    "peak_concurrent_lanes": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 9
+    },
+    "per_file_cap_and_sum_hours": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 285.02
+    },
+    "per_file_gaps_over_threshold": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 62
+    },
+    "per_file_inflation_hours": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 31
+    },
+    "per_file_split_and_sum_hours": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 254.02
+    },
+    "per_file_sweep": [
+      {
+        "cap_and_sum_hours": 236.43,
+        "gaps_over_threshold": 263,
+        "inflation_hours": 21.92,
+        "split_and_sum_hours": 214.51,
+        "threshold_minutes": 5
+      },
+      {
+        "cap_and_sum_hours": 253.04,
+        "gaps_over_threshold": 159,
+        "inflation_hours": 26.5,
+        "split_and_sum_hours": 226.54,
+        "threshold_minutes": 10
+      },
+      {
+        "cap_and_sum_hours": 264.46,
+        "gaps_over_threshold": 117,
+        "inflation_hours": 29.25,
+        "split_and_sum_hours": 235.21,
+        "threshold_minutes": 15
+      },
+      {
+        "cap_and_sum_hours": 285.02,
+        "gaps_over_threshold": 62,
+        "inflation_hours": 31,
+        "split_and_sum_hours": 254.02,
+        "threshold_minutes": 30
+      }
+    ],
+    "primary_threshold_minutes": 30
+  },
+  "per_day": [
+    {
+      "active_hours": 0.6935,
+      "date": "2026-06-30",
+      "record_count": 451
+    },
+    {
+      "active_hours": 0.1756,
+      "date": "2026-07-01",
+      "record_count": 91
+    },
+    {
+      "active_hours": 1.9226,
+      "date": "2026-07-02",
+      "record_count": 617
+    },
+    {
+      "active_hours": 4.7375,
+      "date": "2026-07-06",
+      "record_count": 3922
+    },
+    {
+      "active_hours": 8.9878,
+      "date": "2026-07-07",
+      "record_count": 8701
+    },
+    {
+      "active_hours": 6.1939,
+      "date": "2026-07-08",
+      "record_count": 5530
+    },
+    {
+      "active_hours": 5.4039,
+      "date": "2026-07-09",
+      "record_count": 4015
+    },
+    {
+      "active_hours": 0.0001,
+      "date": "2026-07-10",
+      "record_count": 7
+    },
+    {
+      "active_hours": 5.4687,
+      "date": "2026-07-12",
+      "record_count": 3948
+    },
+    {
+      "active_hours": 11.6721,
+      "date": "2026-07-13",
+      "record_count": 9022
+    },
+    {
+      "active_hours": 10.8462,
+      "date": "2026-07-14",
+      "record_count": 11480
+    },
+    {
+      "active_hours": 3.8209,
+      "date": "2026-07-15",
+      "record_count": 4441
+    },
+    {
+      "active_hours": 11.7934,
+      "date": "2026-07-16",
+      "record_count": 9787
+    },
+    {
+      "active_hours": 12.5574,
+      "date": "2026-07-17",
+      "record_count": 12206
+    },
+    {
+      "active_hours": 4.9206,
+      "date": "2026-07-18",
+      "record_count": 5061
+    },
+    {
+      "active_hours": 6.9045,
+      "date": "2026-07-19",
+      "record_count": 7031
+    },
+    {
+      "active_hours": 10.2037,
+      "date": "2026-07-20",
+      "record_count": 15054
+    },
+    {
+      "active_hours": 4.9967,
+      "date": "2026-07-21",
+      "record_count": 4997
+    },
+    {
+      "active_hours": 0.4498,
+      "date": "2026-07-22",
+      "record_count": 689
+    },
+    {
+      "active_hours": 0.2657,
+      "date": "2026-07-24",
+      "record_count": 230
+    },
+    {
+      "active_hours": 1.0929,
+      "date": "2026-07-25",
+      "record_count": 1848
+    },
+    {
+      "active_hours": 3.8717,
+      "date": "2026-07-29",
+      "record_count": 2984
+    },
+    {
+      "active_hours": 6.2339,
+      "date": "2026-07-30",
+      "record_count": 4308
+    },
+    {
+      "active_hours": 5.5575,
+      "date": "2026-07-31",
+      "record_count": 4075
+    },
+    {
+      "active_hours": 11.4572,
+      "date": "2026-08-01",
+      "record_count": 10147
+    },
+    {
+      "active_hours": 6.6155,
+      "date": "2026-08-02",
+      "record_count": 2784
+    },
+    {
+      "active_hours": 11.5497,
+      "date": "2026-08-03",
+      "record_count": 4479
+    },
+    {
+      "active_hours": 3.7609,
+      "date": "2026-08-04",
+      "record_count": 1784
+    },
+    {
+      "active_hours": 4.7515,
+      "date": "2026-08-05",
+      "record_count": 3175
+    },
+    {
+      "active_hours": 4.3736,
+      "date": "2026-08-06",
+      "record_count": 3159
+    },
+    {
+      "active_hours": 0.7138,
+      "date": "2026-08-07",
+      "record_count": 1322
+    },
+    {
+      "active_hours": 0.3052,
+      "date": "2026-08-08",
+      "record_count": 193
+    },
+    {
+      "active_hours": 1.449,
+      "date": "2026-08-09",
+      "record_count": 467
+    },
+    {
+      "active_hours": 4.8762,
+      "date": "2026-08-10",
+      "record_count": 933
+    },
+    {
+      "active_hours": 5.3055,
+      "date": "2026-08-11",
+      "record_count": 2925
+    },
+    {
+      "active_hours": 5.9371,
+      "date": "2026-08-12",
+      "record_count": 4555
+    },
+    {
+      "active_hours": 3.1044,
+      "date": "2026-08-13",
+      "record_count": 1808
+    },
+    {
+      "active_hours": 0.0295,
+      "date": "2026-08-14",
+      "record_count": 47
+    },
+    {
+      "active_hours": 1.2603,
+      "date": "2026-08-15",
+      "record_count": 922
+    },
+    {
+      "active_hours": 0.2624,
+      "date": "2026-08-16",
+      "record_count": 308
+    },
+    {
+      "active_hours": 0.3633,
+      "date": "2026-08-17",
+      "record_count": 290
+    },
+    {
+      "active_hours": 0.1231,
+      "date": "2026-08-23",
+      "record_count": 137
+    },
+    {
+      "active_hours": 9.4929,
+      "date": "2026-08-24",
+      "record_count": 15659
+    }
+  ],
+  "per_hour": [
+    {
+      "active_hours": 12.7554,
+      "hour": 0,
+      "record_count": 10686
+    },
+    {
+      "active_hours": 4.3009,
+      "hour": 1,
+      "record_count": 3085
+    },
+    {
+      "active_hours": 2.0844,
+      "hour": 2,
+      "record_count": 543
+    },
+    {
+      "active_hours": 0,
+      "hour": 3,
+      "record_count": 0
+    },
+    {
+      "active_hours": 0,
+      "hour": 4,
+      "record_count": 0
+    },
+    {
+      "active_hours": 0,
+      "hour": 5,
+      "record_count": 0
+    },
+    {
+      "active_hours": 0,
+      "hour": 6,
+      "record_count": 0
+    },
+    {
+      "active_hours": 0.1632,
+      "hour": 7,
+      "record_count": 134
+    },
+    {
+      "active_hours": 0,
+      "hour": 8,
+      "record_count": 0
+    },
+    {
+      "active_hours": 1.7965,
+      "hour": 9,
+      "record_count": 1847
+    },
+    {
+      "active_hours": 4.1587,
+      "hour": 10,
+      "record_count": 3696
+    },
+    {
+      "active_hours": 4.8386,
+      "hour": 11,
+      "record_count": 4841
+    },
+    {
+      "active_hours": 10.6568,
+      "hour": 12,
+      "record_count": 10293
+    },
+    {
+      "active_hours": 10.5205,
+      "hour": 13,
+      "record_count": 10475
+    },
+    {
+      "active_hours": 16.6879,
+      "hour": 14,
+      "record_count": 13154
+    },
+    {
+      "active_hours": 17.1786,
+      "hour": 15,
+      "record_count": 14577
+    },
+    {
+      "active_hours": 14.8096,
+      "hour": 16,
+      "record_count": 12965
+    },
+    {
+      "active_hours": 12.8443,
+      "hour": 17,
+      "record_count": 13739
+    },
+    {
+      "active_hours": 13.5258,
+      "hour": 18,
+      "record_count": 12085
+    },
+    {
+      "active_hours": 13.7988,
+      "hour": 19,
+      "record_count": 13579
+    },
+    {
+      "active_hours": 13.8023,
+      "hour": 20,
+      "record_count": 10615
+    },
+    {
+      "active_hours": 17.8406,
+      "hour": 21,
+      "record_count": 12973
+    },
+    {
+      "active_hours": 16.833,
+      "hour": 22,
+      "record_count": 13979
+    },
+    {
+      "active_hours": 15.9059,
+      "hour": 23,
+      "record_count": 12323
+    }
+  ],
+  "per_project": [
+    {
+      "global_timeline_hours": 185.74,
+      "label": "primary_project",
+      "rank": 1
+    },
+    {
+      "global_timeline_hours": 4.31,
+      "label": "other",
+      "rank": 2
+    },
+    {
+      "global_timeline_hours": 2.88,
+      "label": "other",
+      "rank": 3
+    },
+    {
+      "global_timeline_hours": 2.39,
+      "label": "other",
+      "rank": 4
+    },
+    {
+      "global_timeline_hours": 2.16,
+      "label": "other",
+      "rank": 5
+    },
+    {
+      "global_timeline_hours": 1.95,
+      "label": "other",
+      "rank": 6
+    },
+    {
+      "global_timeline_hours": 1.84,
+      "label": "other",
+      "rank": 7
+    },
+    {
+      "global_timeline_hours": 1.75,
+      "label": "other",
+      "rank": 8
+    },
+    {
+      "global_timeline_hours": 1.31,
+      "label": "other",
+      "rank": 9
+    },
+    {
+      "global_timeline_hours": 1.29,
+      "label": "other",
+      "rank": 10
+    },
+    {
+      "global_timeline_hours": 1.18,
+      "label": "other",
+      "rank": 11
+    },
+    {
+      "global_timeline_hours": 0.99,
+      "label": "other",
+      "rank": 12
+    },
+    {
+      "global_timeline_hours": 0.96,
+      "label": "other",
+      "rank": 13
+    },
+    {
+      "global_timeline_hours": 0.94,
+      "label": "other",
+      "rank": 14
+    },
+    {
+      "global_timeline_hours": 0.88,
+      "label": "other",
+      "rank": 15
+    },
+    {
+      "global_timeline_hours": 0.86,
+      "label": "other",
+      "rank": 16
+    },
+    {
+      "global_timeline_hours": 0.76,
+      "label": "other",
+      "rank": 17
+    },
+    {
+      "global_timeline_hours": 0.75,
+      "label": "other",
+      "rank": 18
+    },
+    {
+      "global_timeline_hours": 0.71,
+      "label": "other",
+      "rank": 19
+    },
+    {
+      "global_timeline_hours": 0.65,
+      "label": "other",
+      "rank": 20
+    },
+    {
+      "global_timeline_hours": 0.63,
+      "label": "other",
+      "rank": 21
+    },
+    {
+      "global_timeline_hours": 0.58,
+      "label": "other",
+      "rank": 22
+    },
+    {
+      "global_timeline_hours": 0.57,
+      "label": "other",
+      "rank": 23
+    },
+    {
+      "global_timeline_hours": 0.54,
+      "label": "other",
+      "rank": 24
+    },
+    {
+      "global_timeline_hours": 0.52,
+      "label": "other",
+      "rank": 25
+    },
+    {
+      "global_timeline_hours": 0.51,
+      "label": "other",
+      "rank": 26
+    },
+    {
+      "global_timeline_hours": 0.5,
+      "label": "other",
+      "rank": 27
+    },
+    {
+      "global_timeline_hours": 0.48,
+      "label": "other",
+      "rank": 28
+    },
+    {
+      "global_timeline_hours": 0.47,
+      "label": "other",
+      "rank": 29
+    },
+    {
+      "global_timeline_hours": 0.44,
+      "label": "other",
+      "rank": 30
+    },
+    {
+      "global_timeline_hours": 0.44,
+      "label": "other",
+      "rank": 31
+    },
+    {
+      "global_timeline_hours": 0.39,
+      "label": "other",
+      "rank": 32
+    },
+    {
+      "global_timeline_hours": 0.37,
+      "label": "other",
+      "rank": 33
+    },
+    {
+      "global_timeline_hours": 0.35,
+      "label": "other",
+      "rank": 34
+    },
+    {
+      "global_timeline_hours": 0.34,
+      "label": "other",
+      "rank": 35
+    },
+    {
+      "global_timeline_hours": 0.33,
+      "label": "other",
+      "rank": 36
+    },
+    {
+      "global_timeline_hours": 0.32,
+      "label": "other",
+      "rank": 37
+    },
+    {
+      "global_timeline_hours": 0.3,
+      "label": "other",
+      "rank": 38
+    },
+    {
+      "global_timeline_hours": 0.3,
+      "label": "other",
+      "rank": 39
+    },
+    {
+      "global_timeline_hours": 0.27,
+      "label": "other",
+      "rank": 40
+    },
+    {
+      "global_timeline_hours": 0.26,
+      "label": "other",
+      "rank": 41
+    },
+    {
+      "global_timeline_hours": 0.26,
+      "label": "other",
+      "rank": 42
+    },
+    {
+      "global_timeline_hours": 0.25,
+      "label": "other",
+      "rank": 43
+    },
+    {
+      "global_timeline_hours": 0.23,
+      "label": "other",
+      "rank": 44
+    },
+    {
+      "global_timeline_hours": 0.22,
+      "label": "other",
+      "rank": 45
+    },
+    {
+      "global_timeline_hours": 0.22,
+      "label": "other",
+      "rank": 46
+    },
+    {
+      "global_timeline_hours": 0.2,
+      "label": "other",
+      "rank": 47
+    },
+    {
+      "global_timeline_hours": 0.19,
+      "label": "other",
+      "rank": 48
+    },
+    {
+      "global_timeline_hours": 0.18,
+      "label": "other",
+      "rank": 49
+    },
+    {
+      "global_timeline_hours": 0.17,
+      "label": "other",
+      "rank": 50
+    },
+    {
+      "global_timeline_hours": 0.16,
+      "label": "other",
+      "rank": 51
+    },
+    {
+      "global_timeline_hours": 0.14,
+      "label": "other",
+      "rank": 52
+    },
+    {
+      "global_timeline_hours": 0.12,
+      "label": "other",
+      "rank": 53
+    },
+    {
+      "global_timeline_hours": 0.12,
+      "label": "other",
+      "rank": 54
+    },
+    {
+      "global_timeline_hours": 0.12,
+      "label": "other",
+      "rank": 55
+    },
+    {
+      "global_timeline_hours": 0.11,
+      "label": "other",
+      "rank": 56
+    },
+    {
+      "global_timeline_hours": 0.11,
+      "label": "other",
+      "rank": 57
+    },
+    {
+      "global_timeline_hours": 0.1,
+      "label": "other",
+      "rank": 58
+    },
+    {
+      "global_timeline_hours": 0.08,
+      "label": "other",
+      "rank": 59
+    },
+    {
+      "global_timeline_hours": 0.05,
+      "label": "other",
+      "rank": 60
+    },
+    {
+      "global_timeline_hours": 0.05,
+      "label": "other",
+      "rank": 61
+    },
+    {
+      "global_timeline_hours": 0.05,
+      "label": "other",
+      "rank": 62
+    },
+    {
+      "global_timeline_hours": 0.05,
+      "label": "other",
+      "rank": 63
+    },
+    {
+      "global_timeline_hours": 0.04,
+      "label": "other",
+      "rank": 64
+    },
+    {
+      "global_timeline_hours": 0.01,
+      "label": "other",
+      "rank": 65
+    },
+    {
+      "global_timeline_hours": 0,
+      "label": "other",
+      "rank": 66
+    },
+    {
+      "global_timeline_hours": 0,
+      "label": "other",
+      "rank": 67
+    }
+  ],
+  "per_weekday": [
+    {
+      "active_hours": 52.8954,
+      "record_count": 49359,
+      "weekday": "Monday"
+    },
+    {
+      "active_hours": 34.5907,
+      "record_count": 30338,
+      "weekday": "Tuesday"
+    },
+    {
+      "active_hours": 25.2007,
+      "record_count": 21465,
+      "weekday": "Wednesday"
+    },
+    {
+      "active_hours": 32.8319,
+      "record_count": 23694,
+      "weekday": "Thursday"
+    },
+    {
+      "active_hours": 19.1239,
+      "record_count": 17887,
+      "weekday": "Friday"
+    },
+    {
+      "active_hours": 19.0361,
+      "record_count": 18171,
+      "weekday": "Saturday"
+    },
+    {
+      "active_hours": 20.8232,
+      "record_count": 14675,
+      "weekday": "Sunday"
+    }
+  ],
+  "prompts": {
+    "by_promptid": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 993
+    },
+    "by_queue_operation": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 1232
+    },
+    "delta": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 239
+    },
+    "mode": "range"
+  },
+  "schema_version": "1.1.0",
+  "subagents": {
+    "agreement": "disagree",
+    "by_path": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 297
+    },
+    "by_sidechain": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 290
+    }
+  },
+  "timezone": "America/Chicago",
+  "tokens": {
+    "assistant_messages": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 101582
+    },
+    "by_type": {
+      "cache_creation_input_tokens": {
+        "measured_at": "2026-08-25T04:53:08Z",
+        "value": 552722368
+      },
+      "cache_read_input_tokens": {
+        "measured_at": "2026-08-25T04:53:08Z",
+        "value": 22749469497
+      },
+      "input_tokens": {
+        "measured_at": "2026-08-25T04:53:08Z",
+        "value": 10308737
+      },
+      "output_tokens": {
+        "measured_at": "2026-08-25T04:53:08Z",
+        "value": 114180936
+      }
+    },
+    "total": {
+      "measured_at": "2026-08-25T04:53:08Z",
+      "value": 23426681538
+    }
+  }
+}
+</script>
+
+<script>
+'use strict';
+/* ────────────────────────────────────────────────────────────────────────────
+   SCHEMA-DRIVEN RENDERER.
+   No hardcoded field name is load-bearing: every displayed figure goes through
+   one provenance resolver, absent fields render "not in payload", unknown
+   fields auto-render in a generic section, and an untagged number is WITHHELD
+   behind a visible placeholder. Provenance badges are the product.
+
+   Provenance resolution order for a numeric leaf (documented on the Machinery
+   slide, in this order, first hit wins):
+     1. own `provenance` field on the figure node
+     2. own `measured_at` stamp  -> measured
+     3. wrapped.schema.json `fields` registry entry for the dotted path (future)
+     4. a `<base>_low` / `<base>_high` key adopting the tag of a tagged figure
+        named `<base>` anywhere in the payload
+     5. nearest ancestor object carrying a `provenance` field (inherited)
+     6. none -> UNTAGGED: the figure is withheld, loudly.
+──────────────────────────────────────────────────────────────────────────── */
+const $ = (s, el = document) => el.querySelector(s);
+let SCHEMA = JSON.parse($('#schema-json').textContent);
+const PRICING = JSON.parse($('#pricing-json').textContent);
+const EMBEDDED = JSON.parse($('#payload-json').textContent);
+const PARAMS = new URLSearchParams(location.search);
+const SETTLE = PARAMS.get('settle') === '1'; // ?settle=1: no motion, final values at once (screenshot mode)
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches || SETTLE;
+const VIEW = PARAMS.get('view') || 'deck';
+if (SETTLE) document.documentElement.classList.add('settle');
+const TAGS = ['measured', 'derived', 'estimated'];
+
+let EXACT, PATTERNS, KEY_RE;
+function compileSchema() {
+  EXACT = new Set(SCHEMA.strings.exact);
+  PATTERNS = Object.values(SCHEMA.strings.patterns).map((p) => new RegExp(p));
+  KEY_RE = new RegExp(SCHEMA.key_pattern);
+}
+compileSchema();
+
+/* ── redaction walker: in-page mirror of redact.test.mjs, vocab from schema ── */
+function walkRedact(node, trail = '$', acc = { violations: [], visited: 0, strings: 0 }) {
+  acc.visited++;
+  if (typeof node === 'string') {
+    acc.strings++;
+    const ok = EXACT.has(node) || PATTERNS.some((re) => re.test(node));
+    if (!ok) acc.violations.push({ path: trail, value: String(node).slice(0, 80) });
+    return acc;
+  }
+  if (Array.isArray(node)) { node.forEach((v, i) => walkRedact(v, trail + '[' + i + ']', acc)); return acc; }
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if (!KEY_RE.test(k)) acc.violations.push({ path: trail + '.' + k, value: 'ILLEGAL KEY: ' + k });
+      walkRedact(v, trail + '.' + k, acc);
+    }
+    return acc;
+  }
+  return acc;
+}
+
+/* ── payload indexing + provenance resolution ── */
+let STATE = null; // {P, source, walk}
+let IDX = null;   // {leaves: Map(path -> leaf), byKey: Map(key -> tag)}
+
+const isFig = (o) => o && typeof o === 'object' && !Array.isArray(o) && typeof o.value === 'number';
+const ownProv = (o) => {
+  if (typeof o.provenance === 'string') return { tag: o.provenance, src: 'tag' };
+  if (typeof o.measured_at === 'string') return { tag: 'measured', src: 'stamp' };
+  return null;
+};
+function regLookup(pathArr) {
+  const reg = SCHEMA.fields;
+  if (!reg || typeof reg !== 'object') return null;
+  const e = reg[pathArr.slice(1).join('.')];
+  return e && typeof e.provenance === 'string' ? { tag: e.provenance, src: 'schema' } : null;
+}
+function indexPayload(P) {
+  const leaves = new Map();
+  const byKey = new Map();
+  (function pass1(n, key) {
+    if (isFig(n)) { const p = ownProv(n); if (p && !byKey.has(key)) byKey.set(key, p.tag); return; }
+    if (Array.isArray(n)) { n.forEach((v) => pass1(v, key)); return; }
+    if (n && typeof n === 'object') for (const [k, v] of Object.entries(n)) pass1(v, k);
+  })(P, '$');
+  (function pass2(n, pathArr, inh) {
+    const pathStr = pathArr.join('.');
+    const key = String(pathArr[pathArr.length - 1]);
+    if (isFig(n)) {
+      const p = ownProv(n) || regLookup(pathArr) || (inh ? { tag: inh, src: 'inherited' } : null);
+      leaves.set(pathStr, { path: pathStr, key, kind: 'number', value: n.value, prov: p, claimed: false });
+      return;
+    }
+    if (typeof n === 'number') {
+      let p = regLookup(pathArr);
+      if (!p) { const m = key.match(/^(.+)_(low|high)$/); if (m && byKey.has(m[1])) p = { tag: byKey.get(m[1]), src: 'basename' }; }
+      if (!p && inh) p = { tag: inh, src: 'inherited' };
+      leaves.set(pathStr, { path: pathStr, key, kind: 'number', value: n, prov: p, claimed: false });
+      return;
+    }
+    if (typeof n === 'string') { leaves.set(pathStr, { path: pathStr, key, kind: 'string', value: n, prov: null, claimed: false }); return; }
+    if (Array.isArray(n)) { n.forEach((v, i) => pass2(v, pathArr.concat(i), inh)); return; }
+    if (n && typeof n === 'object') {
+      const np = typeof n.provenance === 'string' ? n.provenance : inh;
+      for (const [k, v] of Object.entries(n)) pass2(v, pathArr.concat(k), np);
+    }
+  })(P, ['$'], null);
+  return { leaves, byKey };
+}
+const leaf = (p) => IDX.leaves.get(p);
+function claim(p) { const l = leaf(p); if (l) l.claimed = true; return l; }
+function claimPrefix(pref) { for (const [k, l] of IDX.leaves) if (k === pref || k.startsWith(pref + '.')) l.claimed = true; }
+
+/* ── formatting ── */
+const FMT = {
+  int: (v) => Math.round(v).toLocaleString('en-US'),
+  dec1: (v) => v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+  dec2: (v) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  abb: (v) => { const a = Math.abs(v); if (a >= 1e9) return (v / 1e9).toFixed(1) + 'B'; if (a >= 1e6) return (v / 1e6).toFixed(1) + 'M'; if (a >= 1e3) return (v / 1e3).toFixed(1) + 'K'; return FMT.int(v); },
+  usd0: (v) => '$' + Math.round(v).toLocaleString('en-US'),
+  usd2: (v) => '$' + FMT.dec2(v),
+  pct1: (v) => v.toFixed(1) + '%',
+  x2: (v) => v.toFixed(2) + '×',
+};
+const pretty = (k) => String(k).replace(/_/g, ' ');
+
+/* ── count-up: 1100ms cubic-bezier(0.16,1,0.3,1) ── */
+function bezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (t) => ((ax * t + bx) * t + cx) * t;
+  const sy = (t) => ((ay * t + by) * t + cy) * t;
+  const dx = (t) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x) => {
+    let t = x;
+    for (let i = 0; i < 6; i++) { const e = sx(t) - x; if (Math.abs(e) < 1e-5) break; const d = dx(t); if (Math.abs(d) < 1e-6) break; t -= e / d; }
+    return sy(Math.min(1, Math.max(0, t)));
+  };
+}
+const EASE = bezier(0.16, 1, 0.3, 1);
+function runCounts(root) {
+  root.querySelectorAll('.cnt').forEach((elm) => {
+    if (elm.dataset.done) return;
+    elm.dataset.done = '1';
+    const v = Number(elm.dataset.v), f = FMT[elm.dataset.fmt] || FMT.int;
+    if (REDUCED || VIEW !== 'deck') { elm.textContent = f(v); return; }
+    const t0 = performance.now();
+    const fr = (t) => { const p = Math.min(1, (t - t0) / 1100); elm.textContent = f(v * EASE(p)); if (p < 1) requestAnimationFrame(fr); };
+    requestAnimationFrame(fr);
+  });
+}
+function finalizeCounts() {
+  document.querySelectorAll('.cnt').forEach((elm) => { elm.dataset.done = '1'; const f = FMT[elm.dataset.fmt] || FMT.int; elm.textContent = f(Number(elm.dataset.v)); });
+}
+addEventListener('beforeprint', finalizeCounts);
+
+/* ── DOM helpers ── */
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function pill(text, cls, title) { const p = el('span', 'pill ' + cls, text); if (title) p.title = title; return p; }
+function provPill(p) {
+  if (!p) return pill('untagged', 'untagged', 'this number carries no provenance tag in the payload');
+  const cls = TAGS.includes(p.tag) ? p.tag : 'other';
+  let label = p.tag;
+  if (p.src === 'inherited') label += ' · inherited';
+  if (p.src === 'basename') label += ' · by name';
+  if (p.src === 'schema') label += ' · schema';
+  return pill(label, cls, 'provenance source: ' + p.src);
+}
+function numSpan(v, fmt, sizeCls) {
+  const s = el('span', 'num cnt ' + sizeCls);
+  s.dataset.v = String(v); s.dataset.fmt = fmt;
+  const still = REDUCED || VIEW !== 'deck';
+  if (still) s.dataset.done = '1';
+  s.textContent = (FMT[fmt] || FMT.int)(still ? v : 0);
+  return s;
+}
+const SIZE = { hero: 'hero-num', stat: 'stat-num', small: 'small-num' };
+
+/* the four figure renderers: tagged, withheld, absent, in-page computed */
+function figEl(path, label, opts = {}) {
+  const { fmt = 'int', unit = '', size = 'stat', note = '' } = opts;
+  const l = claim(path);
+  const w = el('div', 'fig');
+  w.append(el('div', 'label', label));
+  if (!l) {
+    w.append(pill('not in payload', 'absent'));
+    w.append(el('div', 'note', note || 'this field is absent from the loaded payload'));
+    return w;
+  }
+  if (l.kind !== 'number') { w.append(el('div', 'small-num num', String(l.value)), provPill(l.prov)); return w; }
+  if (!l.prov) return withheldInto(w, note);
+  const line = el('div', 'numline');
+  line.append(numSpan(l.value, fmt, SIZE[size]));
+  if (unit) line.append(el('span', 'unit', unit));
+  w.append(line, provPill(l.prov));
+  if (note) w.append(el('div', 'note', note));
+  return w;
+}
+function withheldInto(w, note) {
+  const line = el('div', 'numline');
+  line.append(el('span', 'wbar'));
+  w.append(line, provPill(null));
+  w.append(el('div', 'note', note || 'figure withheld: no provenance tag on this number'));
+  return w;
+}
+function rangeEl(lowPath, highPath, label, opts = {}) {
+  const { fmt = 'int', unit = '', size = 'stat', note = '' } = opts;
+  const lo = claim(lowPath), hi = claim(highPath);
+  const w = el('div', 'fig');
+  w.append(el('div', 'label', label));
+  if (!lo || !hi) { w.append(pill('not in payload', 'absent')); w.append(el('div', 'note', 'range endpoints absent from the loaded payload')); return w; }
+  if (!lo.prov || !hi.prov) return withheldInto(w, note);
+  const a = Math.min(lo.value, hi.value), b = Math.max(lo.value, hi.value);
+  const line = el('div', 'numline');
+  line.append(numSpan(a, fmt, SIZE[size]), el('span', 'num ' + SIZE[size], '–'), numSpan(b, fmt, SIZE[size]));
+  if (unit) line.append(el('span', 'unit', unit));
+  w.append(line);
+  const pills = el('div', 'numline');
+  pills.append(provPill(lo.prov));
+  if (lo.prov.tag !== hi.prov.tag) pills.append(provPill(hi.prov));
+  pills.append(pill('range · no endpoint chosen', 'other'));
+  w.append(pills);
+  if (note) w.append(el('div', 'note', note));
+  return w;
+}
+function computedEl(value, label, opts = {}) {
+  const { fmt = 'int', unit = '', size = 'stat', note = '' } = opts;
+  const w = el('div', 'fig');
+  w.append(el('div', 'label', label));
+  const line = el('div', 'numline');
+  line.append(numSpan(value, fmt, SIZE[size]));
+  if (unit) line.append(el('span', 'unit', unit));
+  w.append(line, pill('derived · in-page', 'derived', 'computed by this page from tagged payload figures'));
+  if (note) w.append(el('div', 'note', note));
+  return w;
+}
+
+/* ── generic series detection for charts (no field name load-bearing) ── */
+function seriesFrom(arr) {
+  if (!Array.isArray(arr) || !arr.length || typeof arr[0] !== 'object') return null;
+  const first = arr[0];
+  const keys = Object.keys(first);
+  const numKeys = keys.filter((k) => typeof first[k] === 'number');
+  const labKey = keys.find((k) => typeof first[k] === 'string') || numKeys.find((k) => k === 'hour' || k === 'day') || null;
+  const rest = numKeys.filter((k) => k !== labKey);
+  const valKey = rest.find((k) => /hour/.test(k)) || rest.find((k) => !/count/.test(k)) || rest[0];
+  if (!valKey) return null;
+  return { labKey, valKey };
+}
+function barChart(name, arr, opts = {}) {
+  const wrap = el('div', 'card chartcard');
+  const s = seriesFrom(arr);
+  wrap.append(el('div', 'label', opts.title || pretty(name)));
+  if (!s) { wrap.append(pill('not in payload', 'absent')); return wrap; }
+  const tagged = !!(leaf('$.' + name + '.0.' + s.valKey) || {}).prov;
+  claimPrefix('$.' + name);
+  const vals = arr.map((r) => Number(r[s.valKey]) || 0);
+  const max = Math.max(...vals, 1e-9);
+  const n = arr.length;
+  const W = 720, H = 210, PADB = 26, bw = (W / n) * 0.68, step = W / n;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + (H + PADB));
+  svg.setAttribute('role', 'img');
+  const mk = (t) => document.createElementNS('http://www.w3.org/2000/svg', t);
+  const base = mk('line');
+  base.setAttribute('x1', 0); base.setAttribute('x2', W); base.setAttribute('y1', H); base.setAttribute('y2', H);
+  base.setAttribute('stroke', 'var(--hair)');
+  svg.append(base);
+  let peakIdx = vals.indexOf(Math.max(...vals));
+  arr.forEach((r, i) => {
+    const h = (vals[i] / max) * (H - 14);
+    const rect = mk('rect');
+    rect.setAttribute('x', (i * step + (step - bw) / 2).toFixed(1));
+    rect.setAttribute('y', (H - h).toFixed(1));
+    rect.setAttribute('width', bw.toFixed(1));
+    rect.setAttribute('height', Math.max(h, vals[i] > 0 ? 1.5 : 0).toFixed(1));
+    if (tagged) rect.setAttribute('fill', i === peakIdx ? 'var(--accent)' : 'var(--ink)');
+    else { rect.setAttribute('fill', 'var(--hair)'); rect.setAttribute('stroke', 'var(--muted)'); rect.setAttribute('stroke-dasharray', '3 3'); rect.setAttribute('stroke-width', '0.6'); }
+    svg.append(rect);
+  });
+  // category labels: strings from data (allowlist-constrained) or sparse numerics
+  const every = n > 14 ? 6 : 1;
+  arr.forEach((r, i) => {
+    const isEdge = i === 0 || i === n - 1;
+    if (!(i % every === 0 || (n <= 14) || isEdge)) return;
+    if (n > 14 && !(i % every === 0)) return;
+    const t = mk('text');
+    t.setAttribute('x', (i * step + step / 2).toFixed(1));
+    t.setAttribute('y', H + 18);
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('fill', 'var(--muted)');
+    t.setAttribute('font-size', '11');
+    t.setAttribute('font-family', 'var(--mono)');
+    const raw = s.labKey != null ? r[s.labKey] : i;
+    t.textContent = typeof raw === 'string' ? String(raw).slice(0, opts.labMax || 3) : String(raw);
+    svg.append(t);
+  });
+  if (tagged && vals[peakIdx] > 0) {
+    const t = mk('text');
+    t.setAttribute('x', (peakIdx * step + step / 2).toFixed(1));
+    t.setAttribute('y', Math.max(12, H - (vals[peakIdx] / max) * (H - 14) - 6).toFixed(1));
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('fill', 'var(--accent)');
+    t.setAttribute('font-size', '12');
+    t.setAttribute('font-family', 'var(--mono)');
+    t.textContent = FMT.dec1(vals[peakIdx]);
+    svg.append(t);
+  }
+  wrap.append(svg);
+  const noteRow = el('div', 'chart-note');
+  if (tagged) noteRow.append(provPill((leaf('$.' + name + '.0.' + s.valKey) || {}).prov));
+  else {
+    noteRow.append(provPill(null));
+    noteRow.append(el('span', 'note', 'shape only · numerals withheld: rows in ' + name + ' carry no provenance tag'));
+  }
+  if (opts.note) noteRow.append(el('span', 'note', opts.note));
+  wrap.append(noteRow);
+  return wrap;
+}
+
+/* ── slide scaffolding ── */
+let SLIDES = [];
+function slideSec(id) { const s = el('section', 'slide'); s.id = id; return s; }
+function wrapIn(sec) { const w = el('div', 'slidewrap'); sec.append(w); return w; }
+function reveal(w) { [...w.children].forEach((c, i) => { c.classList.add('rv'); c.style.transitionDelay = (i * 60) + 'ms'; }); }
+function head(w, title, sub) { w.append(el('div', 'label', title)); if (sub) w.append(el('p', 'sub', sub)); }
+function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => { t.style.display = 'none'; }, ms); }
+
+function period(P) {
+  const days = Array.isArray(P.per_day) ? P.per_day.map((r) => r && r.date).filter((d) => typeof d === 'string').sort() : [];
+  if (days.length) return days[0] + ' → ' + days[days.length - 1];
+  return typeof P.generated_at === 'string' ? P.generated_at.slice(0, 10) : '';
+}
+function findKeys(re) { const out = []; for (const l of IDX.leaves.values()) if (re.test(l.key)) out.push(l); return out; }
+/* headline picker: any <base>_low/_high pair among hours' naked numbers, preferring
+   a global/union timeline concept, then wall-clock, then whatever exists. No exact
+   field name is required, so upstream renames do not break the headline. */
+function pickHeadlinePair(P) {
+  const h = P.hours || {};
+  const keys = Object.keys(h).filter((k) => typeof h[k] === 'number');
+  const bases = [...new Set(keys.map((k) => { const m = k.match(/^(.+)_(low|high)$/); return m ? m[1] : null; }).filter(Boolean))]
+    .filter((b) => keys.includes(b + '_low') && keys.includes(b + '_high'));
+  if (!bases.length) return null;
+  const base = bases.find((b) => /global|timeline|union/.test(b)) || bases.find((b) => /wall_clock/.test(b)) || bases[0];
+  return { lo: '$.hours.' + base + '_low', hi: '$.hours.' + base + '_high', base };
+}
+
+/* ── slides ── */
+function s0(w, P) {
+  head(w, 'CLAUDE CODE · ' + period(P));
+  w.append(el('h1', 'hero-num num', 'Wrapped.'));
+  const legend = el('div', 'legend');
+  const items = [
+    ['measured', 'measured', 'counted directly from the archive, stamped with the snapshot clock'],
+    ['derived', 'derived', 'computed from measured figures by a declared rule'],
+    ['estimated', 'estimated', 'touches an assumption; always shown with the assumption'],
+    ['untagged', 'untagged', 'no provenance tag: the figure is withheld, never printed'],
+  ];
+  for (const [t, cls, desc] of items) { const it = el('div', 'item'); it.append(pill(t, cls), el('p', null, desc)); legend.append(it); }
+  w.append(legend);
+  ['generated_at', 'clock_source', 'schema_version', 'timezone'].forEach((k) => claim('$.' + k));
+  const meta = el('div', 'meta');
+  meta.append(el('div', null, 'payload: ' + STATE.source));
+  meta.append(el('div', null, 'snapshot clock: ' + (P.generated_at || '?') + ' (' + (P.clock_source || '?') + ')'));
+  meta.append(el('div', null, 'redaction walk: ' + STATE.walk.visited + ' nodes · ' + STATE.walk.strings + ' strings · ' + STATE.walk.violations.length + ' violations'));
+  w.append(meta);
+  const row = el('div', 'btnrow nofprint');
+  const b1 = el('button', null, 'copy share link');
+  b1.onclick = shareLink;
+  const b2 = el('button', null, 'copy as markdown');
+  b2.onclick = copyMarkdown;
+  const b3 = el('button', null, 'load a public.json');
+  b3.onclick = () => $('#filein').click();
+  row.append(b1, b2, b3);
+  w.append(row);
+}
+
+function s1(w, P) {
+  head(w, 'Hours', 'Timestamps clustered by gap. The headline is the global timeline: one merged clock across every session, so parallel lanes count once.');
+  claim('$.hours.headline_mode');
+  const pair = (P.hours || {}).headline_mode === 'range' ? pickHeadlinePair(P) : null;
+  if (pair) {
+    w.append(rangeEl(pair.lo, pair.hi, pretty(pair.base) + ' · active', { fmt: 'int', unit: 'hours', size: 'hero', note: 'the gap-threshold sweep spreads more than tolerance, so the headline is a range by contract' }));
+  } else if (leaf('$.clocks.wall_clock_active_hours')) {
+    w.append(figEl('$.clocks.wall_clock_active_hours', 'active wall-clock hours', { fmt: 'dec1', unit: 'hours', size: 'hero' }));
+  } else {
+    const c = el('div', 'fig');
+    c.append(el('div', 'label', 'active hours'), pill('not in payload', 'absent'), el('div', 'note', 'no hours headline present in this payload'));
+    w.append(c);
+  }
+  // the three numbers, found by concept, never by exact name, and NEVER summed
+  const probeFig = (re, label, note) => {
+    const cand = [...IDX.leaves.values()].filter((l) => l.kind === 'number' && /^\$\.(hours|clocks)\.[a-z0-9_]+$/.test(l.path)
+      && re.test(l.key) && !/_(low|high)$/.test(l.key));
+    if (!cand.length) {
+      const c = el('div', 'fig');
+      c.append(el('div', 'label', label), pill('not in payload', 'absent'), el('div', 'note', note + ' · absent from this payload'));
+      return c;
+    }
+    return figEl(cand[0].path, label, { fmt: 'dec1', unit: 'h', size: 'stat', note });
+  };
+  const trio = el('div', 'grid');
+  trio.append(
+    probeFig(/(global|union).*hours$|timeline.*hours$/, 'global timeline', 'one merged timeline; overlapping sessions count once'),
+    probeFig(/per_file.*split_and_sum|^split_and_sum_hours$/, 'per-file sum', 'each transcript clustered alone, then summed; parallel lanes double-count'),
+    probeFig(/overlap/, 'concurrency overlap', 'per-file minus global: time when two or more lanes ran at once')
+  );
+  w.append(trio);
+  w.append(el('p', 'sub', 'Three numbers, three meanings. Summing any two of them would double-count time; this page never does.'));
+  // everything else that is a scalar directly under hours or clocks, rendered
+  // generically so an upstream rename or addition lands here instead of vanishing
+  const rest = [...IDX.leaves.values()].filter((l) => l.kind === 'number' && !l.claimed && /^\$\.(hours|clocks)\.[a-z0-9_]+$/.test(l.path));
+  if (rest.length) {
+    const g = el('div', 'grid');
+    rest.forEach((l) => g.append(figEl(l.path, pretty(l.key), { fmt: Number.isInteger(l.value) ? 'int' : 'dec2', size: 'small' })));
+    w.append(g);
+  }
+}
+
+function s2(w, P) {
+  head(w, 'Volume');
+  const g = el('div', 'grid');
+  g.append(
+    figEl('$.archive.main_session_files', 'sessions', { note: 'main transcript files in the archive' }),
+    figEl('$.archive.total_jsonl_files', 'transcript files', { note: 'main plus subagent .jsonl files' }),
+    figEl('$.archive.subagent_files', 'subagent transcripts', {}),
+    figEl('$.archive.project_directories', 'project directories', {})
+  );
+  w.append(g);
+  // prompts: two counting methods; mode from the payload decides point vs range
+  const pm = claim('$.prompts.mode');
+  const a = leaf('$.prompts.by_promptid'), b = leaf('$.prompts.by_queue_operation');
+  if (a && b && a.prov && b.prov && pm && pm.value === 'range') {
+    const lo = Math.min(a.value, b.value), hi = Math.max(a.value, b.value);
+    const fig = el('div', 'fig');
+    fig.append(el('div', 'label', 'prompts typed'));
+    const line = el('div', 'numline');
+    line.append(numSpan(lo, 'int', SIZE.stat), el('span', 'num stat-num', '–'), numSpan(hi, 'int', SIZE.stat));
+    fig.append(line);
+    const pr = el('div', 'numline');
+    pr.append(provPill(a.prov), pill('range · two methods disagree', 'other'));
+    fig.append(pr);
+    fig.append(el('div', 'note', 'counted two independent ways (' + pretty(a.key) + ' vs ' + pretty(b.key) + '); the payload declares them a range, so no endpoint is chosen'));
+    claim(a.path); claim(b.path);
+    const g2 = el('div', 'grid');
+    g2.append(fig, figEl('$.prompts.delta', 'method delta', { size: 'small' }));
+    if (Array.isArray(P.per_day)) g2.append(computedEl(P.per_day.length, 'active days', { note: 'count of days present in per-day rows, computed by this page' }));
+    w.append(g2);
+  } else {
+    const g2 = el('div', 'grid');
+    g2.append(figEl('$.prompts.by_promptid', 'prompts (by prompt id)', {}), figEl('$.prompts.by_queue_operation', 'prompts (by queue op)', {}));
+    if (Array.isArray(P.per_day)) g2.append(computedEl(P.per_day.length, 'active days', { note: 'count of days present in per-day rows, computed by this page' }));
+    w.append(g2);
+  }
+}
+
+function s3(w, P) {
+  head(w, 'Tokens');
+  w.append(figEl('$.tokens.total', 'total tokens', { fmt: 'abb', size: 'hero' }));
+  const t = P.tokens || {};
+  const byType = t.by_type && typeof t.by_type === 'object' ? t.by_type : null;
+  if (byType) {
+    // cache-read share, visible next to the headline, not buried
+    const cacheKey = Object.keys(byType).find((k) => /cache_read/.test(k));
+    const totalLeaf = leaf('$.tokens.total');
+    const cacheLeaf = cacheKey ? leaf('$.tokens.by_type.' + cacheKey) : null;
+    if (cacheLeaf && cacheLeaf.prov && totalLeaf && totalLeaf.prov && totalLeaf.value > 0) {
+      w.append(computedEl((cacheLeaf.value / totalLeaf.value) * 100, 'of that, read from cache', { fmt: 'pct1', note: 'cache reads re-serve context already paid for; computed here from the two measured counts' }));
+    }
+    const g = el('div', 'grid');
+    for (const k of Object.keys(byType)) g.append(figEl('$.tokens.by_type.' + k, pretty(k), { fmt: 'abb', size: 'small', note: FMT.int((byType[k] && byType[k].value) || 0) + ' exact' }));
+    w.append(g);
+  }
+  w.append(figEl('$.tokens.assistant_messages', 'assistant messages carrying usage', { size: 'small' }));
+}
+
+function s4(w, P) {
+  head(w, 'Cost', 'Token counts are measured. Prices are a rate card. Where any rate is assumed, the total is a range and every affected row says so.');
+  w.append(rangeEl('$.cost.total_usd_low', '$.cost.total_usd_high', 'archive cost', { fmt: 'usd0', size: 'hero', note: 'low bound counts only verified-rate models; high bound includes assumed rates' }));
+  const rows = Array.isArray((P.cost || {}).by_model) ? P.cost.by_model : [];
+  claim('$.cost.provenance');
+  if (rows.length) {
+    const box = el('div', 'tscroll');
+    const tb = el('table');
+    const hr = el('tr');
+    ['model', 'tokens', 'usd', 'rate', 'provenance'].forEach((h, i) => hr.append(el('th', i === 1 || i === 2 ? 'n' : null, h)));
+    tb.append(hr);
+    rows.map((r, i) => [r, i]).sort((x, y) => ((y[0] || {}).usd || 0) - ((x[0] || {}).usd || 0)).forEach(([r, i]) => {
+      const tr = el('tr');
+      const mLeaf = claim('$.cost.by_model.' + i + '.model');
+      tr.append(el('td', 'num', mLeaf ? String(mLeaf.value) : '?'));
+      for (const col of ['tokens', 'usd']) {
+        const l = claim('$.cost.by_model.' + i + '.' + col);
+        const td = el('td', 'n');
+        if (!l) td.textContent = '–';
+        else if (!l.prov) td.append(el('span', 'wbar'));
+        else td.textContent = col === 'usd' ? FMT.usd2(l.value) : FMT.abb(l.value);
+        tr.append(td);
+      }
+      const rs = claim('$.cost.by_model.' + i + '.rate_source');
+      const tdR = el('td');
+      if (rs) tdR.append(pill(String(rs.value), rs.value === 'verified' ? 'measured' : 'estimated'));
+      tr.append(tdR);
+      const pv = claim('$.cost.by_model.' + i + '.provenance');
+      const tdP = el('td');
+      tdP.append(provPill(pv ? { tag: pv.value, src: 'tag' } : null));
+      tr.append(tdP);
+      tb.append(tr);
+    });
+    box.append(tb);
+    w.append(box);
+  }
+  // pricing table inline: prefer one carried by the payload, else the bundled rate card
+  let rateCard = null, rateSrc = '';
+  for (const [k, v] of Object.entries(P.cost || {})) if (v && typeof v === 'object' && v.models && typeof v.models === 'object') { rateCard = v; rateSrc = 'carried in the payload (cost.' + k + ')'; claimPrefix('$.cost.' + k); break; }
+  if (!rateCard) { rateCard = PRICING; rateSrc = 'bundled with this page at build time, not re-checked live'; }
+  const pc = el('div', 'card');
+  pc.append(el('div', 'label', 'rate card · usd per million tokens · ' + rateSrc));
+  const box2 = el('div', 'tscroll');
+  box2.style.border = 'none';
+  const t2 = el('table');
+  const h2 = el('tr');
+  ['model', 'input', 'output', 'cache read', 'cache write', 'rate'].forEach((h, i) => h2.append(el('th', i > 0 && i < 5 ? 'n' : null, h)));
+  t2.append(h2);
+  for (const [m, r] of Object.entries(rateCard.models || {})) {
+    const tr = el('tr');
+    tr.append(el('td', 'num', m));
+    for (const c of ['input', 'output', 'cache_read', 'cache_write']) tr.append(el('td', 'n', typeof r[c] === 'number' ? FMT.usd2(r[c]) : '–'));
+    const td = el('td');
+    td.append(pill(String(r.source || '?'), r.source === 'verified' ? 'measured' : 'estimated', r.assumption || ''));
+    tr.append(td);
+    t2.append(tr);
+  }
+  box2.append(t2);
+  pc.append(box2);
+  if (rateCard.verification_note) pc.append(el('div', 'note', rateCard.verification_note));
+  w.append(pc);
+}
+
+function s5(w, P) {
+  head(w, 'Rhythm');
+  claim('$.timezone');
+  w.append(el('div', 'stat-num num', String(P.timezone || 'timezone not in payload')));
+  w.append(el('p', 'sub', 'Bars are ACTIVE HOURS, not record counts. Every bucket below is computed in the timezone named above; each gap is attributed to the bucket of its earlier timestamp.'));
+  const row = el('div', 'cardrow');
+  if (P.per_hour) row.append(barChart('per_hour', P.per_hour, { title: 'by hour of day' }));
+  if (P.per_weekday) row.append(barChart('per_weekday', P.per_weekday, { title: 'by day of week' }));
+  if (!P.per_hour && !P.per_weekday) row.append(figEl('$.per_hour', 'rhythm', { note: 'no per-hour or per-weekday series in this payload' }));
+  w.append(row);
+}
+
+function s6(w, P) {
+  head(w, 'Deep dives');
+  // subagents: two methods, disagreement surfaced
+  const sg = el('div', 'card');
+  sg.append(el('div', 'label', 'subagent count · two independent methods'));
+  const g = el('div', 'grid');
+  g.append(figEl('$.subagents.by_path', 'by directory path', { size: 'small' }), figEl('$.subagents.by_sidechain', 'by sidechain flag', { size: 'small' }));
+  const ag = claim('$.subagents.agreement');
+  const aL = leaf('$.subagents.by_path'), bL = leaf('$.subagents.by_sidechain');
+  if (aL && bL && aL.prov && bL.prov) g.append(computedEl(Math.abs(aL.value - bL.value), 'method delta', { size: 'small' }));
+  sg.append(g);
+  if (ag) {
+    const cn = el('div', 'chart-note');
+    cn.append(
+      pill('methods ' + ag.value, ag.value === 'agree' ? 'measured' : 'other'),
+      el('span', 'note', ag.value === 'agree' ? 'both methods return the same count' : 'the two methods do not return the same count; neither is promoted to the truth')
+    );
+    sg.append(cn);
+  }
+  w.append(sg);
+  // threshold sensitivity sweeps: ANY array of row-objects under hours renders as a
+  // table, so upstream can add or rename sweeps freely
+  for (const [name, arr] of Object.entries(P.hours || {})) {
+    if (!Array.isArray(arr) || !arr.length || typeof arr[0] !== 'object') continue;
+    const sc = el('div', 'card');
+    sc.append(el('div', 'label', pretty(name) + ' · threshold sensitivity'));
+    const box = el('div', 'tscroll');
+    box.style.border = 'none';
+    const tb = el('table');
+    const cols = Object.keys(arr[0]);
+    const hr = el('tr');
+    cols.forEach((c) => hr.append(el('th', 'n', pretty(c))));
+    tb.append(hr);
+    arr.forEach((r, i) => {
+      const tr = el('tr');
+      cols.forEach((c) => {
+        const l = claim('$.hours.' + name + '.' + i + '.' + c);
+        const td = el('td', 'n');
+        if (!l) td.textContent = '–';
+        else if (!l.prov) td.append(el('span', 'wbar'));
+        else td.textContent = FMT.dec2(l.value);
+        tr.append(td);
+      });
+      tb.append(tr);
+    });
+    box.append(tb);
+    sc.append(box);
+    const anyTagged = arr.some((r, i) => cols.some((c) => (leaf('$.hours.' + name + '.' + i + '.' + c) || {}).prov));
+    if (!anyTagged) { const cn = el('div', 'chart-note'); cn.append(provPill(null), el('span', 'note', 'rows carry no provenance tag; every cell is withheld until the extractor tags them')); sc.append(cn); }
+    w.append(sc);
+  }
+  // per-day timeline
+  if (Array.isArray(P.per_day)) w.append(barChart('per_day', P.per_day, { title: 'day by day', labMax: 10, note: 'first and last labeled dates bound the period' }));
+  // fields nothing above curated: added-upstream resilience, rendered generically
+  const un = el('div', 'card');
+  un.append(el('div', 'label', 'everything else in the payload'));
+  un.id = 'unclaimed';
+  w.append(un);
+}
+function fillUnclaimed() {
+  const un = $('#unclaimed');
+  if (!un) return;
+  const rest = [...IDX.leaves.values()].filter((l) => !l.claimed);
+  if (!rest.length) { un.append(el('div', 'note', 'none: every field in this payload is rendered on one of the slides above')); return; }
+  const g = el('div', 'grid');
+  let shown = 0;
+  for (const l of rest) {
+    if (shown >= 24) break;
+    shown++;
+    if (l.kind === 'number') g.append(figEl(l.path, pretty(l.path.slice(2)), { fmt: Number.isInteger(l.value) ? 'int' : 'dec2', size: 'small' }));
+    else { const f = el('div', 'fig'); f.append(el('div', 'label', pretty(l.path.slice(2))), el('div', 'small-num num', String(l.value))); g.append(f); claim(l.path); }
+  }
+  un.append(g);
+  if (rest.length > shown) un.append(el('div', 'note', (rest.length - shown) + ' more not shown'));
+  un.append(el('div', 'note', 'fields this page had no curated slot for, rendered generically so nothing added upstream is silently dropped'));
+}
+
+function s7(w, P) {
+  head(w, 'Machinery');
+  const g = el('div', 'grid');
+  g.append(
+    figEl('$.archive.timestamped_records', 'timestamped records scanned', { fmt: 'int' }),
+    figEl('$.archive.main_session_files', 'main session files', { size: 'small' }),
+    figEl('$.archive.subagent_files', 'subagent files', { size: 'small' }),
+    figEl('$.archive.project_directories', 'project directories', { size: 'small' })
+  );
+  w.append(g);
+  const rules = el('div', 'card');
+  rules.append(el('div', 'label', 'how a number earns its badge (first hit wins)'));
+  const ol = el('ol');
+  ol.style.cssText = 'padding-left:1.2em;display:flex;flex-direction:column;gap:.5em;font-size:.85rem;color:var(--muted);line-height:1.5';
+  [
+    'its own provenance field on the figure node',
+    'a measured_at stamp on the figure node (the snapshot clock, never the render clock)',
+    'a per-field entry in wrapped.schema.json, read at load, if the schema declares one',
+    'a _low/_high pair adopting the tag of a same-named tagged figure elsewhere in the payload',
+    'the nearest ancestor object carrying a provenance field (shown as inherited)',
+    'nothing: the figure is UNTAGGED and this page withholds it behind a visible placeholder',
+  ].forEach((t) => ol.append(el('li', null, t)));
+  rules.append(ol);
+  w.append(rules);
+  const meta = el('div', 'meta');
+  meta.append(el('div', null, 'payload source: ' + STATE.source));
+  meta.append(el('div', null, 'schema version: ' + (SCHEMA.schema_version || '?') + ' · payload schema: ' + (P.schema_version || '?')));
+  meta.append(el('div', null, 'redaction allowlist: ' + EXACT.size + ' exact strings · ' + PATTERNS.length + ' patterns · walk found ' + STATE.walk.violations.length + ' violations'));
+  meta.append(el('div', null, 'this page renders numbers and allowlisted labels only; it computes nothing from message content and stores nothing anywhere'));
+  w.append(meta);
+}
+
+function s8(w, P) {
+  head(w, 'What this could be wrong about', 'Generated from the provenance tags in the loaded payload, not written by hand. If the payload changes, this list changes with it.');
+  const list = el('div');
+  const L = [...IDX.leaves.values()];
+  const item = (what, assume, figs) => {
+    const it = el('div', 'wrong-item');
+    it.append(el('div', 'what', what));
+    if (figs && figs.length) { const line = el('div', 'numline'); figs.forEach((f) => line.append(f)); it.append(line); }
+    if (assume) it.append(el('div', 'assume', assume));
+    list.append(it);
+    return it;
+  };
+  // 1. every estimated figure, with its assumption
+  const est = L.filter((l) => l.kind === 'number' && l.prov && l.prov.tag === 'estimated');
+  const groups = new Map();
+  for (const l of est) { const parent = l.path.replace(/\.[^.]+$/, ''); if (!groups.has(parent)) groups.set(parent, []); groups.get(parent).push(l); }
+  for (const [parent, ls] of groups) {
+    const depth = parent.split('.').length + 1;
+    const sibs = L.filter((x) => x.kind === 'string' && x.path.startsWith(parent + '.') && x.path.split('.').length === depth);
+    const modelSib = sibs.find((s) => PRICING.models && PRICING.models[s.value]);
+    let assume;
+    if (modelSib) assume = PRICING.models[modelSib.value].assumption || 'no assumption stated in the rate card';
+    else assume = 'estimated by inheritance: a parent of this figure is tagged estimated';
+    const label = modelSib ? String(modelSib.value) : pretty(parent.slice(2));
+    const figs = ls.slice(0, 2).map((l) => {
+      const f = el('span', 'numline');
+      f.append(el('span', 'num small-num', (/usd/.test(l.key) ? FMT.usd2 : FMT.abb)(l.value)), pill('estimated', 'estimated'));
+      return f;
+    });
+    item('ESTIMATED · ' + label + ' (' + ls.map((l) => pretty(l.key)).join(', ') + ')', assume, figs);
+  }
+  // 2. declared ranges: two methods disagreed somewhere upstream
+  for (const l of L.filter((x) => x.kind === 'string' && x.value === 'range' && /(^|\.)(headline_mode|mode)$/.test(x.path))) {
+    claim(l.path);
+    item('RANGE · ' + pretty(l.path.slice(2)), 'the payload declares this figure a range because independent methods (or a threshold sweep) disagree beyond tolerance; this page shows both ends and never picks one');
+  }
+  // 3. explicit method disagreement flags
+  for (const l of L.filter((x) => x.kind === 'string' && x.value === 'disagree')) {
+    const parent = l.path.replace(/\.[^.]+$/, '');
+    const sibNums = L.filter((x) => x.kind === 'number' && x.path.startsWith(parent + '.') && x.prov);
+    item('DISAGREEMENT · ' + pretty(parent.slice(2)), 'two independent counting methods return different values (' + sibNums.map((s) => pretty(s.key) + ' = ' + FMT.int(s.value)).join(' · ') + '); the true count is not established');
+  }
+  // 4. every untagged number, wildcarded
+  const un = L.filter((l) => l.kind === 'number' && !l.prov);
+  if (un.length) {
+    const wild = new Map();
+    for (const l of un) { const wd = l.path.slice(2).replace(/\.\d+\./g, '[*].').replace(/\.\d+$/, '[*]'); wild.set(wd, (wild.get(wd) || 0) + 1); }
+    const it = item('UNTAGGED · ' + un.length + ' number' + (un.length === 1 ? '' : 's') + ' in the payload carry no provenance tag', 'they exist upstream but arrive unlabeled, so this page refuses to print them; each renders as a withheld placeholder until the extractor tags them');
+    const pl = el('div', 'pathlist');
+    [...wild.entries()].forEach(([wp, n]) => pl.append(el('div', null, wp + (n > 1 ? '  ×' + n : ''))));
+    it.append(pl);
+  }
+  // 5. standing assumptions carried by the pipeline itself
+  if (typeof P.timezone === 'string') item('TIMEZONE · every daily and hourly bucket assumes ' + P.timezone, 'work done in another timezone lands in the wrong bucket; the label is printed on the rhythm slide for exactly this reason');
+  if (typeof P.clock_source === 'string') item('CLOCK · ' + pretty(String(P.clock_source)), 'the snapshot clock is the archive’s own newest file mtime, not the wall clock of any render or extract run');
+  item('RATES · the rate card is bundled, not live', PRICING.verification_note || 'rates were not re-checked against a live source');
+  w.append(list);
+}
+
+function s9(w) {
+  head(w, 'Summary');
+  w.append(buildSummaryCard());
+  const row = el('div', 'btnrow nofprint');
+  const b1 = el('button', null, 'copy share link');
+  b1.onclick = shareLink;
+  const b2 = el('button', null, 'copy as markdown');
+  b2.onclick = copyMarkdown;
+  row.append(b1, b2, el('span', 'note', 'story export: open with ?view=story · og: ?view=og · print for one page'));
+  w.append(row);
+}
+
+function summaryRows() {
+  // every row resolves through the same leaf pipeline; missing -> skipped
+  const rows = [];
+  const push = (k, node) => { if (node) rows.push([k, node]); };
+  const rangeMini = (loP, hiP, fmt) => {
+    const lo = leaf(loP), hi = leaf(hiP);
+    if (!lo || !hi) return null;
+    const line = el('span', 'numline');
+    if (!lo.prov || !hi.prov) { line.append(el('span', 'wbar'), provPill(null)); return line; }
+    line.append(el('span', 'num small-num', (FMT[fmt] || FMT.int)(Math.min(lo.value, hi.value)) + '–' + (FMT[fmt] || FMT.int)(Math.max(lo.value, hi.value))), provPill(lo.prov));
+    return line;
+  };
+  const single = (p, fmt) => {
+    const l = leaf(p);
+    if (!l) return null;
+    const line = el('span', 'numline');
+    if (!l.prov) { line.append(el('span', 'wbar'), provPill(null)); return line; }
+    line.append(el('span', 'num small-num', (FMT[fmt] || FMT.int)(l.value)), provPill(l.prov));
+    return line;
+  };
+  const computedMini = (v, fmt) => { const line = el('span', 'numline'); line.append(el('span', 'num small-num', (FMT[fmt] || FMT.int)(v)), pill('derived · in-page', 'derived')); return line; };
+  const hp = pickHeadlinePair(STATE.P);
+  if (hp) push('active hours', rangeMini(hp.lo, hp.hi, 'int'));
+  else push('active hours', single('$.clocks.wall_clock_active_hours', 'dec1'));
+  push('tokens', single('$.tokens.total', 'abb'));
+  const tl = leaf('$.tokens.total');
+  if (tl && tl.prov && tl.value > 0) {
+    const ck = Object.keys(((STATE.P.tokens || {}).by_type) || {}).find((k) => /cache_read/.test(k));
+    const cl = ck ? leaf('$.tokens.by_type.' + ck) : null;
+    if (cl && cl.prov) push('served from cache', computedMini((cl.value / tl.value) * 100, 'pct1'));
+  }
+  push('cost', rangeMini('$.cost.total_usd_low', '$.cost.total_usd_high', 'usd0'));
+  push('sessions', single('$.archive.main_session_files', 'int'));
+  push('prompts', (() => {
+    const a = leaf('$.prompts.by_promptid'), b = leaf('$.prompts.by_queue_operation');
+    if (!a || !b || !a.prov || !b.prov) return null;
+    const line = el('span', 'numline');
+    line.append(el('span', 'num small-num', FMT.int(Math.min(a.value, b.value)) + '–' + FMT.int(Math.max(a.value, b.value))), provPill(a.prov));
+    return line;
+  })());
+  if (Array.isArray(STATE.P.per_day)) push('active days', computedMini(STATE.P.per_day.length, 'int'));
+  return rows;
+}
+function buildSummaryCard() {
+  const card = el('div', 'summary-card');
+  const top = el('div');
+  top.append(el('div', 'label', 'CLAUDE CODE · ' + period(STATE.P)));
+  top.append(el('div', 'hero-num num', 'Wrapped.'));
+  card.append(top);
+  const mid = el('div');
+  summaryRows().forEach(([k, node]) => {
+    const r = el('div', 'srow');
+    r.append(el('span', 'k', k));
+    const v = el('span', 'v');
+    v.append(node);
+    r.append(v);
+    mid.append(r);
+  });
+  card.append(mid);
+  const foot = el('div');
+  const lg = el('div', 'numline');
+  lg.append(pill('measured', 'measured'), pill('derived', 'derived'), pill('estimated', 'estimated'));
+  foot.append(lg);
+  foot.append(el('div', 'note', 'measured from a frozen transcript archive · deterministic · redaction-gated · ranges never collapsed to a point'));
+  card.append(foot);
+  return card;
+}
+
+/* ── deck / export builds ── */
+function buildDeck() {
+  const app = $('#app');
+  app.textContent = '';
+  SLIDES = [];
+  const defs = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9];
+  defs.forEach((fn, i) => {
+    const sec = slideSec('s' + i);
+    const w = wrapIn(sec);
+    try { fn(w, STATE.P); } catch (e) {
+      const c = el('div', 'card');
+      c.append(el('div', 'label', 'slide failed to render'), el('div', 'note', String(e && e.message || e)));
+      w.append(c);
+    }
+    reveal(w);
+    app.append(sec);
+    SLIDES.push(sec);
+  });
+  fillUnclaimed();
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => {
+      if (en.isIntersecting) {
+        en.target.classList.add('on');
+        runCounts(en.target);
+        const i = SLIDES.indexOf(en.target);
+        if (i >= 0) $('#hudpos').textContent = String(i + 1).padStart(2, '0') + ' / ' + String(SLIDES.length).padStart(2, '0');
+      }
+    });
+  }, { threshold: 0.25 });
+  SLIDES.forEach((s) => io.observe(s));
+  $('#hudpos').textContent = '01 / ' + String(SLIDES.length).padStart(2, '0');
+  // sections exist only after this build, so honor a #sN deep link ourselves.
+  // scrollRestoration would undo it after load, so assert it again post-load.
+  // ?slide=N kiosk mode: show one slide only, no scrolling involved (screenshots,
+  // projection). The full deck is unaffected without the param.
+  const solo = PARAMS.get('slide');
+  if (solo !== null && $('#s' + solo)) {
+    SLIDES.forEach((s) => { if (s.id !== 's' + solo) s.style.display = 'none'; });
+    const t = $('#s' + solo);
+    t.classList.add('on');
+    runCounts(t);
+    $('#hudpos').textContent = 'slide ' + solo;
+    return;
+  }
+  const m = (location.hash || '').match(/^#s(\d+)$/);
+  if (m) {
+    try { history.scrollRestoration = 'manual'; } catch (e) { /* older engines */ }
+    const jump = () => {
+      const t = $('#s' + m[1]);
+      if (!t) return true;
+      t.classList.add('on');
+      runCounts(t);
+      const done = Math.abs(t.getBoundingClientRect().top) < 2;
+      if (!done) t.scrollIntoView({ behavior: 'auto', block: 'start' });
+      return done;
+    };
+    jump();
+    // engines restore scroll at unpredictable moments after load and after the tab
+    // becomes visible; keep re-asserting briefly instead of trusting one moment
+    let tries = 0;
+    const iv = setInterval(() => { if (jump() || ++tries > 12) clearInterval(iv); }, 250);
+    addEventListener('visibilitychange', () => { if (!document.hidden) jump(); });
+  }
+}
+function buildExport(kind) {
+  document.body.classList.add('v-export');
+  const app = $('#app');
+  app.textContent = '';
+  const root = el('div', kind);
+  root.id = 'exportroot';
+  if (kind === 'story') {
+    root.append(buildSummaryCard());
+  } else {
+    const top = el('div');
+    top.append(el('div', 'label', 'CLAUDE CODE · ' + period(STATE.P)));
+    const brand = el('div', null, 'Wrapped.');
+    brand.style.cssText = 'font-size:96px;font-weight:600;letter-spacing:-.04em;line-height:.9;font-family:var(--mono)';
+    top.append(brand);
+    root.append(top);
+    const g = el('div', 'grid');
+    g.style.gridTemplateColumns = 'repeat(4,1fr)';
+    summaryRows().slice(0, 4).forEach(([k, node]) => {
+      const f = el('div', 'fig');
+      f.append(el('div', 'label', k), node);
+      g.append(f);
+    });
+    root.append(g);
+  }
+  app.append(root);
+  runCounts(root);
+  const fit = () => {
+    const wpx = kind === 'story' ? 1080 : 1200, hpx = kind === 'story' ? 1920 : 630;
+    const sc = Math.min(innerWidth / wpx, innerHeight / hpx, 1);
+    root.style.transform = 'scale(' + sc + ')';
+    document.body.style.height = (hpx * sc) + 'px';
+    root.style.marginLeft = Math.max(0, (innerWidth - wpx * sc) / 2) + 'px';
+  };
+  fit();
+  addEventListener('resize', fit);
+}
+
+/* ── keyboard nav ── */
+let cur = 0;
+function goto(i) {
+  if (!SLIDES.length) return;
+  cur = Math.max(0, Math.min(SLIDES.length - 1, i));
+  SLIDES[cur].scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+}
+addEventListener('keydown', (e) => {
+  if (VIEW !== 'deck') return;
+  if (e.target && /INPUT|TEXTAREA|BUTTON/.test(e.target.tagName)) return;
+  const near = () => { let best = 0, bd = Infinity; SLIDES.forEach((s, i) => { const d = Math.abs(s.getBoundingClientRect().top); if (d < bd) { bd = d; best = i; } }); return best; };
+  if (['ArrowDown', 'ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); goto(near() + 1); }
+  else if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); goto(near() - 1); }
+  else if (e.key === 'Home') { e.preventDefault(); goto(0); }
+  else if (e.key === 'End') { e.preventDefault(); goto(SLIDES.length - 1); }
+  else if (/^[0-9]$/.test(e.key)) { goto(Number(e.key)); }
+});
+
+/* ── share: gzip + base64url in the fragment, redaction-gated ── */
+const b64e = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const b64d = (s) => { const t = atob(s.replace(/-/g, '+').replace(/_/g, '/')); const b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; };
+async function gzip(str) {
+  const cs = new CompressionStream('gzip');
+  const buf = await new Response(new Blob([new TextEncoder().encode(str)]).stream().pipeThrough(cs)).arrayBuffer();
+  return buf;
+}
+async function gunzip(bytes) {
+  const ds = new DecompressionStream('gzip');
+  const buf = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer();
+  return new TextDecoder().decode(buf);
+}
+async function shareLink() {
+  try {
+    const r = walkRedact(STATE.P);
+    if (r.visited === 0 || r.strings === 0) { toast('REFUSED: redaction walk was vacuous; nothing was encoded'); return; }
+    if (r.violations.length) {
+      toast('REFUSED: payload fails the redaction allowlist (' + r.violations.length + ' violation' + (r.violations.length === 1 ? '' : 's') + ', first: ' + r.violations[0].path + '). Nothing was encoded.');
+      return;
+    }
+    const json = JSON.stringify(STATE.P);
+    let frag;
+    if (typeof CompressionStream !== 'undefined') frag = '#z=' + b64e(await gzip(json));
+    else frag = '#j=' + b64e(new TextEncoder().encode(json));
+    const url = location.href.split('#')[0] + frag;
+    await copyText(url);
+    toast('share link copied (' + url.length + ' chars, redaction walk clean: ' + r.strings + ' strings checked)');
+  } catch (e) { toast('share failed: ' + (e && e.message || e)); }
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) {
+    const ta = el('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(ta); ta.select();
+    try { document.execCommand('copy'); } finally { ta.remove(); }
+  }
+}
+function mdLine(k, p, fmt) {
+  const l = leaf(p);
+  if (!l) return null;
+  if (!l.prov) return '| ' + k + ' | withheld | UNTAGGED |';
+  return '| ' + k + ' | ' + (FMT[fmt] || FMT.int)(l.value) + ' | ' + l.prov.tag + ' |';
+}
+async function copyMarkdown() {
+  const P = STATE.P;
+  const lines = ['# Claude Wrapped · ' + period(P), '', '| figure | value | provenance |', '|---|---|---|'];
+  const hp = pickHeadlinePair(P);
+  const lo = hp && leaf(hp.lo), hi = hp && leaf(hp.hi);
+  if (lo && hi && lo.prov && hi.prov) lines.push('| active hours (' + pretty(hp.base) + ') | ' + FMT.dec1(Math.min(lo.value, hi.value)) + '–' + FMT.dec1(Math.max(lo.value, hi.value)) + ' | ' + lo.prov.tag + ' (range, no endpoint chosen) |');
+  [['tokens', '$.tokens.total', 'int'], ['sessions', '$.archive.main_session_files', 'int'], ['transcript files', '$.archive.total_jsonl_files', 'int'], ['assistant messages', '$.tokens.assistant_messages', 'int']]
+    .forEach(([k, p, f]) => { const ln = mdLine(k, p, f); if (ln) lines.push(ln); });
+  const cl = leaf('$.cost.total_usd_low'), ch = leaf('$.cost.total_usd_high');
+  if (cl && ch && cl.prov && ch.prov) lines.push('| cost | ' + FMT.usd0(Math.min(cl.value, ch.value)) + '–' + FMT.usd0(Math.max(cl.value, ch.value)) + ' | ' + cl.prov.tag + ' (range) |');
+  const pa = leaf('$.prompts.by_promptid'), pb = leaf('$.prompts.by_queue_operation');
+  if (pa && pb && pa.prov && pb.prov) lines.push('| prompts | ' + FMT.int(Math.min(pa.value, pb.value)) + '–' + FMT.int(Math.max(pa.value, pb.value)) + ' | ' + pa.prov.tag + ' (two methods) |');
+  if (Array.isArray(P.per_day)) lines.push('| active days | ' + P.per_day.length + ' | derived in-page |');
+  lines.push('', 'Estimated figures carry assumptions; untagged figures are withheld. Full detail: open the page.');
+  await copyText(lines.join('\n'));
+  toast('markdown summary copied');
+}
+
+/* ── errors ── */
+function showError(title, detailLines) {
+  const app = $('#app');
+  app.textContent = '';
+  const sec = slideSec('err');
+  const w = wrapIn(sec);
+  w.append(el('div', 'label', 'refused to render'));
+  w.append(el('div', 'stat-num num', title));
+  if (detailLines && detailLines.length) {
+    const pl = el('div', 'pathlist');
+    detailLines.slice(0, 30).forEach((d) => pl.append(el('div', null, d)));
+    w.append(pl);
+  }
+  w.append(el('p', 'sub', 'This page fails loud by design: it will not display figures from a payload that fails its schema contract. Fix the payload or load a clean one.'));
+  const b = el('button', null, 'load a public.json');
+  b.onclick = () => $('#filein').click();
+  w.append(b);
+  app.append(sec);
+}
+
+/* ── boot ── */
+function boot(P, source) {
+  const r = walkRedact(P);
+  if (r.visited === 0 || r.strings === 0) { showError('vacuous redaction walk', ['the walker visited ' + r.visited + ' nodes and ' + r.strings + ' strings; a payload that proves nothing renders nothing']); return; }
+  if (r.violations.length) { showError(r.violations.length + ' redaction violation' + (r.violations.length === 1 ? '' : 's'), r.violations.map((v) => v.path + ' = ' + JSON.stringify(v.value))); return; }
+  STATE = { P, source, walk: r };
+  IDX = indexPayload(P);
+  if (VIEW === 'story' || VIEW === 'og') buildExport(VIEW);
+  else buildDeck();
+}
+$('#filein').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { try { boot(JSON.parse(rd.result), 'local file'); toast('loaded local payload'); } catch (err) { toast('not valid JSON: ' + err.message); } };
+  rd.readAsText(f);
+});
+async function tryFetch(rel) {
+  // works when served over http; silently unavailable from file:// by browser policy
+  try {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), 800);
+    const res = await fetch(rel, { cache: 'no-store', signal: ac.signal });
+    clearTimeout(t);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (e) { return null; }
+}
+(async function init() {
+  const h = location.hash || '';
+  try {
+    if (h.startsWith('#z=')) { boot(JSON.parse(await gunzip(b64d(h.slice(3)))), 'url fragment (gzip)'); return; }
+    if (h.startsWith('#j=')) { boot(JSON.parse(new TextDecoder().decode(b64d(h.slice(3)))), 'url fragment'); return; }
+  } catch (e) { showError('fragment decode failed', [String(e && e.message || e)]); return; }
+  const freshSchema = await tryFetch('../wrapped.schema.json');
+  if (freshSchema && freshSchema.strings) { SCHEMA = freshSchema; compileSchema(); }
+  const fresh = await tryFetch('../out/public.json');
+  if (fresh) { boot(fresh, 'fetched out/public.json (live)'); return; }
+  boot(EMBEDDED, 'embedded snapshot');
+})();
+</script>
+</body>
+</html>
