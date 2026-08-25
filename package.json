@@ -1,0 +1,14 @@
+{
+  "name": "claude-wrapped",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic, dependency-free extractor for Claude Code transcript archives. Emits a full payload and a redaction-gated publishable subset.",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "extract": "node extract.mjs",
+    "test": "node --test redact.test.mjs"
+  }
+}

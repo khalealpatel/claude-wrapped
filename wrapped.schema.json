@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Allowlist contract for out/public.json. redact.test.mjs walks the published payload recursively and asserts EVERY string value matches one of the exact literals or one of the patterns below. Anything else is a redaction failure. This is a strict allowlist, not a denylist: new vocabulary must be added here deliberately, which is the point. Filesystem paths, session ids, project directory names, API keys, and raw message bodies are all excluded by construction because none of them can match.",
+  "key_pattern": "^[a-z0-9_]+$",
+  "strings": {
+    "patterns": {
+      "iso_date": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "iso_datetime_utc": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "exact": [
+      "1.0.0",
+      "<synthetic>",
+      "America/Chicago",
+      "Friday",
+      "Monday",
+      "Saturday",
+      "Sunday",
+      "Thursday",
+      "Tuesday",
+      "Wednesday",
+      "agree",
+      "archive_max_mtime",
+      "assumed",
+      "by_path",
+      "by_promptid",
+      "by_queue_operation",
+      "by_sidechain",
+      "cap_and_sum",
+      "claude-fable-5",
+      "claude-opus-4-6",
+      "claude-opus-4-8",
+      "claude-opus-5",
+      "claude-sonnet-5",
+      "count",
+      "derived",
+      "disagree",
+      "estimated",
+      "hours",
+      "measured",
+      "per_million_tokens",
+      "point",
+      "range",
+      "ratio",
+      "split_and_sum",
+      "tokens",
+      "unknown",
+      "usd",
+      "verified"
+    ]
+  },
+  "negative_fixtures": {
+    "description": "redact.test.mjs proves the walker can go red by feeding it these four shapes. Each MUST be rejected. A walker that passes any of these is theater.",
+    "cases": [
+      "anthropic_api_key",
+      "twilio_account_sid",
+      "filesystem_path",
+      "raw_message_body"
+    ]
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "version": "1.0.0",
+  "currency": "usd",
+  "unit": "per_million_tokens",
+  "multipliers": {
+    "cache_read_x_input": 0.1,
+    "cache_write_5m_x_input": 1.25
+  },
+  "verification_note": "source=verified means a published list price held with high confidence. It does NOT mean re-checked against a live pricing source during this run: this extractor runs with no network by constraint. source=assumed means the rate was substituted from a different model tier because the true rate is unknown. Any cost figure touching an assumed rate is tagged provenance=estimated and rendered as a range in public.json.",
+  "models": {
+    "<synthetic>": {
+      "input": 0,
+      "output": 0,
+      "cache_read": 0,
+      "cache_write": 0,
+      "source": "verified",
+      "assumption": null,
+      "note": "Claude Code's label for locally-generated assistant records (interrupt notices, error stubs). Never dispatched to the API. Zero rate is verifiable from the archive itself: this label carries 0 tokens across all 15 files it appears in."
+    },
+    "claude-fable-5": {
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3,
+      "cache_write": 3.75,
+      "source": "assumed",
+      "assumption": "substituted claude-sonnet-5 rates; true rate unknown"
+    },
+    "claude-opus-4-6": {
+      "input": 15,
+      "output": 75,
+      "cache_read": 1.5,
+      "cache_write": 18.75,
+      "source": "assumed",
+      "assumption": "substituted claude-opus-5 rates; true rate unknown"
+    },
+    "claude-opus-4-8": {
+      "input": 15,
+      "output": 75,
+      "cache_read": 1.5,
+      "cache_write": 18.75,
+      "source": "assumed",
+      "assumption": "substituted claude-opus-5 rates; true rate unknown"
+    },
+    "claude-opus-5": {
+      "input": 15,
+      "output": 75,
+      "cache_read": 1.5,
+      "cache_write": 18.75,
+      "source": "verified",
+      "assumption": null
+    },
+    "claude-sonnet-5": {
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3,
+      "cache_write": 3.75,
+      "source": "verified",
+      "assumption": null
+    },
+    "unknown": {
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.3,
+      "cache_write": 3.75,
+      "source": "assumed",
+      "assumption": "model field absent from record; substituted claude-sonnet-5 rates"
+    }
+  }
+}
