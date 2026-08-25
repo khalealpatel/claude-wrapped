@@ -4,9 +4,15 @@
   "unit": "per_million_tokens",
   "multipliers": {
     "cache_read_x_input": 0.1,
-    "cache_write_5m_x_input": 1.25
+    "cache_write_5m_x_input": 1.25,
+    "cache_write_1h_x_input": 2
   },
-  "verification_note": "source=verified means a published list price held with high confidence. It does NOT mean re-checked against a live pricing source during this run: this extractor runs with no network by constraint. source=assumed means the rate was substituted from a different model tier because the true rate is unknown. Any cost figure touching an assumed rate is tagged provenance=estimated and rendered as a range in public.json.",
+  "verification_note": "source=verified means the rate was checked against Anthropic's official model pricing table on the date in verified_source/verified_date below, and every model's four rates (input, output, cache_read, cache_write) satisfy the multipliers block exactly (cache_read = 0.1x input, cache_write = 1.25x input for the 5-minute tier this extractor bills, cache_write_1h_x_input = 2x input for the unused 1-hour tier). source=assumed means the rate was substituted from a different model tier, or the model itself is not a real, identifiable model (the 'unknown' bucket), so there is nothing on an official page to check it against. Any cost figure touching an assumed rate is tagged provenance=estimated and rendered as a range in public.json.",
+  "verified_source": {
+    "url": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "fetched_date": "2026-08-25",
+    "note": "www.anthropic.com/pricing 301-redirects to claude.com/pricing, which does not itself carry the API rate table (consumer/team plans only); the model pricing table with per-model input/output/cache rates lives at this platform.claude.com docs URL, which claude.com/pricing links to under 'Pricing > API'. This run fetched that URL directly via WebFetch. IMPORTANT FINDING: the previous claude-opus-5 and claude-sonnet-5 rows in this file, both marked source=verified before this pass, did NOT match the live page. claude-opus-5 carried the retired Claude Opus 4 / 4.1 rate (15/75/1.5/18.75) instead of Opus 5's actual, lower rate (5/25/0.5/6.25). claude-sonnet-5 carried the Sonnet 4.5/4.6 rate (3/15/0.3/3.75) instead of Sonnet 5's actual rate (2/10/0.2/2.5) — the page's own note explains why: Sonnet 5 launched at introductory pricing of $2/$10 through 2026-08-31, and the scheduled increase to $3/$15 on 2026-09-01 was cancelled, so $2/$10 is now the permanent standard price, not a temporary discount that expired. A prior 'verified' tag was evidently stamped without a live check; this pass corrects both and attaches a URL and date so the claim is falsifiable next time."
+  },
   "models": {
     "<synthetic>": {
       "input": 0,
@@ -18,52 +24,62 @@
       "note": "Claude Code's label for locally-generated assistant records (interrupt notices, error stubs). Never dispatched to the API. Zero rate is verifiable from the archive itself: this label carries 0 tokens across all 15 files it appears in."
     },
     "claude-fable-5": {
-      "input": 3,
-      "output": 15,
-      "cache_read": 0.3,
-      "cache_write": 3.75,
-      "source": "assumed",
-      "assumption": "substituted claude-sonnet-5 rates; true rate unknown"
+      "input": 10,
+      "output": 50,
+      "cache_read": 1,
+      "cache_write": 12.5,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "claude-opus-4-6": {
-      "input": 15,
-      "output": 75,
-      "cache_read": 1.5,
-      "cache_write": 18.75,
-      "source": "assumed",
-      "assumption": "substituted claude-opus-5 rates; true rate unknown"
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5,
+      "cache_write": 6.25,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "claude-opus-4-8": {
-      "input": 15,
-      "output": 75,
-      "cache_read": 1.5,
-      "cache_write": 18.75,
-      "source": "assumed",
-      "assumption": "substituted claude-opus-5 rates; true rate unknown"
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5,
+      "cache_write": 6.25,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "claude-opus-5": {
-      "input": 15,
-      "output": 75,
-      "cache_read": 1.5,
-      "cache_write": 18.75,
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5,
+      "cache_write": 6.25,
       "source": "verified",
-      "assumption": null
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "claude-sonnet-5": {
-      "input": 3,
-      "output": 15,
-      "cache_read": 0.3,
-      "cache_write": 3.75,
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.2,
+      "cache_write": 2.5,
       "source": "verified",
-      "assumption": null
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "unknown": {
-      "input": 3,
-      "output": 15,
-      "cache_read": 0.3,
-      "cache_write": 3.75,
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.2,
+      "cache_write": 2.5,
       "source": "assumed",
-      "assumption": "model field absent from record; substituted claude-sonnet-5 rates"
+      "assumption": "model field absent from record; substituted claude-sonnet-5's verified rate. Stays assumed even though the substituted number is now itself verified: 'unknown' is not an identifiable model, so there is nothing on an official page to check the substitution itself against."
     }
   }
 }
