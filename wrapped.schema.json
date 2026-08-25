@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1.0",
+  "schema_version": "1.2.0",
   "description": "Allowlist contract for out/public.json. redact.test.mjs walks the published payload recursively and asserts EVERY string value matches one of the exact literals or one of the patterns below. Anything else is a redaction failure. This is a strict allowlist, not a denylist: new vocabulary must be added here deliberately, which is the point. Filesystem paths, session ids, project directory names, API keys, and raw message bodies are all excluded by construction because none of them can match.",
   "key_pattern": "^[a-z0-9_]+$",
   "strings": {
@@ -10,6 +10,7 @@
     "exact": [
       "1.0.0",
       "1.1.0",
+      "1.2.0",
       "<synthetic>",
       "America/Chicago",
       "Friday",
@@ -52,6 +53,17 @@
       "usd",
       "verified"
     ]
+  },
+  "fields": {
+    "description": "Per-field provenance declarations for payload leaves that arrive as naked numbers inside row arrays (a per-row {value, measured_at} envelope would triple every row for no reader benefit). The renderer's provenance resolution rule 3 reads this registry at load; a '*' path segment matches any array index. Declare deliberately: a wrong tag here is a lie the page will print. The threshold-sweep tables and the threshold constants are deliberately NOT declared, so they render withheld until the extractor tags them itself.",
+    "per_day.*.active_hours": { "provenance": "measured", "note": "bucketed from the same merged global timeline as hours.global_timeline_hours; buckets.test.mjs asserts these rows sum to that headline within 0.01h" },
+    "per_day.*.record_count": { "provenance": "measured" },
+    "per_hour.*.active_hours": { "provenance": "measured", "note": "same merged-global-timeline bucketing; sums to the headline (buckets.test.mjs)" },
+    "per_hour.*.record_count": { "provenance": "measured" },
+    "per_weekday.*.active_hours": { "provenance": "measured", "note": "same merged-global-timeline bucketing; sums to the headline (buckets.test.mjs)" },
+    "per_weekday.*.record_count": { "provenance": "measured" },
+    "per_project.*.global_timeline_hours": { "provenance": "measured", "note": "G4: merge-and-cluster over one project directory's own main-transcript timestamps, the same method as the all-projects headline; summed across projects this can exceed that headline when two projects were worked inside one gap window, so the renderer never sums these rows" },
+    "per_project.*.rank": { "provenance": "derived", "note": "position after sorting projects by hours descending; a rule applied to measured figures, not a measurement" }
   },
   "negative_fixtures": {
     "description": "redact.test.mjs proves the walker can go red by feeding it these four shapes. Each MUST be rejected. A walker that passes any of these is theater.",

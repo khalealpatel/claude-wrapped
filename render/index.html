@@ -130,7 +130,7 @@ body.v-export #hud,body.v-export #toast{display:none!important}
 
 <script type="application/json" id="schema-json">
 {
-  "schema_version": "1.1.0",
+  "schema_version": "1.2.0",
   "description": "Allowlist contract for out/public.json. redact.test.mjs walks the published payload recursively and asserts EVERY string value matches one of the exact literals or one of the patterns below. Anything else is a redaction failure. This is a strict allowlist, not a denylist: new vocabulary must be added here deliberately, which is the point. Filesystem paths, session ids, project directory names, API keys, and raw message bodies are all excluded by construction because none of them can match.",
   "key_pattern": "^[a-z0-9_]+$",
   "strings": {
@@ -141,6 +141,7 @@ body.v-export #hud,body.v-export #toast{display:none!important}
     "exact": [
       "1.0.0",
       "1.1.0",
+      "1.2.0",
       "<synthetic>",
       "America/Chicago",
       "Friday",
@@ -184,6 +185,17 @@ body.v-export #hud,body.v-export #toast{display:none!important}
       "verified"
     ]
   },
+  "fields": {
+    "description": "Per-field provenance declarations for payload leaves that arrive as naked numbers inside row arrays (a per-row {value, measured_at} envelope would triple every row for no reader benefit). The renderer's provenance resolution rule 3 reads this registry at load; a '*' path segment matches any array index. Declare deliberately: a wrong tag here is a lie the page will print. The threshold-sweep tables and the threshold constants are deliberately NOT declared, so they render withheld until the extractor tags them itself.",
+    "per_day.*.active_hours": { "provenance": "measured", "note": "bucketed from the same merged global timeline as hours.global_timeline_hours; buckets.test.mjs asserts these rows sum to that headline within 0.01h" },
+    "per_day.*.record_count": { "provenance": "measured" },
+    "per_hour.*.active_hours": { "provenance": "measured", "note": "same merged-global-timeline bucketing; sums to the headline (buckets.test.mjs)" },
+    "per_hour.*.record_count": { "provenance": "measured" },
+    "per_weekday.*.active_hours": { "provenance": "measured", "note": "same merged-global-timeline bucketing; sums to the headline (buckets.test.mjs)" },
+    "per_weekday.*.record_count": { "provenance": "measured" },
+    "per_project.*.global_timeline_hours": { "provenance": "measured", "note": "G4: merge-and-cluster over one project directory's own main-transcript timestamps, the same method as the all-projects headline; summed across projects this can exceed that headline when two projects were worked inside one gap window, so the renderer never sums these rows" },
+    "per_project.*.rank": { "provenance": "derived", "note": "position after sorting projects by hours descending; a rule applied to measured figures, not a measurement" }
+  },
   "negative_fixtures": {
     "description": "redact.test.mjs proves the walker can go red by feeding it these four shapes. Each MUST be rejected. A walker that passes any of these is theater.",
     "cases": [
@@ -203,9 +215,15 @@ body.v-export #hud,body.v-export #toast{display:none!important}
   "unit": "per_million_tokens",
   "multipliers": {
     "cache_read_x_input": 0.1,
-    "cache_write_5m_x_input": 1.25
+    "cache_write_5m_x_input": 1.25,
+    "cache_write_1h_x_input": 2
   },
-  "verification_note": "source=verified means a published list price held with high confidence. It does NOT mean re-checked against a live pricing source during this run: this extractor runs with no network by constraint. source=assumed means the rate was substituted from a different model tier because the true rate is unknown. Any cost figure touching an assumed rate is tagged provenance=estimated and rendered as a range in public.json.",
+  "verification_note": "source=verified means the rate was checked against Anthropic's official model pricing table on the date in verified_source/verified_date below, and every model's four rates (input, output, cache_read, cache_write) satisfy the multipliers block exactly (cache_read = 0.1x input, cache_write = 1.25x input for the 5-minute tier this extractor bills, cache_write_1h_x_input = 2x input for the unused 1-hour tier). source=assumed means the rate was substituted from a different model tier, or the model itself is not a real, identifiable model (the 'unknown' bucket), so there is nothing on an official page to check it against. Any cost figure touching an assumed rate is tagged provenance=estimated and rendered as a range in public.json.",
+  "verified_source": {
+    "url": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "fetched_date": "2026-08-25",
+    "note": "www.anthropic.com/pricing 301-redirects to claude.com/pricing, which does not itself carry the API rate table (consumer/team plans only); the model pricing table with per-model input/output/cache rates lives at this platform.claude.com docs URL, which claude.com/pricing links to under 'Pricing > API'. This run fetched that URL directly via WebFetch. IMPORTANT FINDING: the previous claude-opus-5 and claude-sonnet-5 rows in this file, both marked source=verified before this pass, did NOT match the live page. claude-opus-5 carried the retired Claude Opus 4 / 4.1 rate (15/75/1.5/18.75) instead of Opus 5's actual, lower rate (5/25/0.5/6.25). claude-sonnet-5 carried the Sonnet 4.5/4.6 rate (3/15/0.3/3.75) instead of Sonnet 5's actual rate (2/10/0.2/2.5) — the page's own note explains why: Sonnet 5 launched at introductory pricing of $2/$10 through 2026-08-31, and the scheduled increase to $3/$15 on 2026-09-01 was cancelled, so $2/$10 is now the permanent standard price, not a temporary discount that expired. A prior 'verified' tag was evidently stamped without a live check; this pass corrects both and attaches a URL and date so the claim is falsifiable next time."
+  },
   "models": {
     "<synthetic>": {
       "input": 0,
@@ -217,52 +235,62 @@ body.v-export #hud,body.v-export #toast{display:none!important}
       "note": "Claude Code's label for locally-generated assistant records (interrupt notices, error stubs). Never dispatched to the API. Zero rate is verifiable from the archive itself: this label carries 0 tokens across all 15 files it appears in."
     },
     "claude-fable-5": {
-      "input": 3,
-      "output": 15,
-      "cache_read": 0.3,
-      "cache_write": 3.75,
-      "source": "assumed",
-      "assumption": "substituted claude-sonnet-5 rates; true rate unknown"
+      "input": 10,
+      "output": 50,
+      "cache_read": 1,
+      "cache_write": 12.5,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "claude-opus-4-6": {
-      "input": 15,
-      "output": 75,
-      "cache_read": 1.5,
-      "cache_write": 18.75,
-      "source": "assumed",
-      "assumption": "substituted claude-opus-5 rates; true rate unknown"
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5,
+      "cache_write": 6.25,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "claude-opus-4-8": {
-      "input": 15,
-      "output": 75,
-      "cache_read": 1.5,
-      "cache_write": 18.75,
-      "source": "assumed",
-      "assumption": "substituted claude-opus-5 rates; true rate unknown"
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5,
+      "cache_write": 6.25,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "claude-opus-5": {
-      "input": 15,
-      "output": 75,
-      "cache_read": 1.5,
-      "cache_write": 18.75,
+      "input": 5,
+      "output": 25,
+      "cache_read": 0.5,
+      "cache_write": 6.25,
       "source": "verified",
-      "assumption": null
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "claude-sonnet-5": {
-      "input": 3,
-      "output": 15,
-      "cache_read": 0.3,
-      "cache_write": 3.75,
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.2,
+      "cache_write": 2.5,
       "source": "verified",
-      "assumption": null
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-08-25"
     },
     "unknown": {
-      "input": 3,
-      "output": 15,
-      "cache_read": 0.3,
-      "cache_write": 3.75,
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.2,
+      "cache_write": 2.5,
       "source": "assumed",
-      "assumption": "model field absent from record; substituted claude-sonnet-5 rates"
+      "assumption": "model field absent from record; substituted claude-sonnet-5's verified rate. Stays assumed even though the substituted number is now itself verified: 'unknown' is not an identifiable model, so there is nothing on an official page to check the substitution itself against."
     }
   }
 }
@@ -322,50 +350,50 @@ body.v-export #hud,body.v-export #toast{display:none!important}
       },
       {
         "model": "claude-fable-5",
-        "provenance": "estimated",
-        "rate_source": "assumed",
+        "provenance": "measured",
+        "rate_source": "verified",
         "tokens": 3002521046,
-        "usd": 1418.6
+        "usd": 4728.65
       },
       {
         "model": "claude-opus-4-6",
-        "provenance": "estimated",
-        "rate_source": "assumed",
+        "provenance": "measured",
+        "rate_source": "verified",
         "tokens": 1050942,
-        "usd": 4.52
+        "usd": 1.51
       },
       {
         "model": "claude-opus-4-8",
-        "provenance": "estimated",
-        "rate_source": "assumed",
+        "provenance": "measured",
+        "rate_source": "verified",
         "tokens": 1052385823,
-        "usd": 2857.84
+        "usd": 952.61
       },
       {
         "model": "claude-opus-5",
         "provenance": "measured",
         "rate_source": "verified",
         "tokens": 4226269363,
-        "usd": 9755.2
+        "usd": 3251.73
       },
       {
         "model": "claude-sonnet-5",
         "provenance": "measured",
         "rate_source": "verified",
         "tokens": 15138875052,
-        "usd": 6693.41
+        "usd": 4462.28
       },
       {
         "model": "unknown",
         "provenance": "estimated",
         "rate_source": "assumed",
         "tokens": 5579312,
-        "usd": 5.67
+        "usd": 3.78
       }
     ],
     "provenance": "estimated",
-    "total_usd_high": 20735.24,
-    "total_usd_low": 16448.61
+    "total_usd_high": 13400.56,
+    "total_usd_low": 13396.78
   },
   "generated_at": "2026-08-25T04:53:08Z",
   "hours": {
@@ -1255,7 +1283,8 @@ body.v-export #hud,body.v-export #toast{display:none!important}
    slide, in this order, first hit wins):
      1. own `provenance` field on the figure node
      2. own `measured_at` stamp  -> measured
-     3. wrapped.schema.json `fields` registry entry for the dotted path (future)
+     3. wrapped.schema.json `fields` registry entry for the dotted path, where a
+        `*` segment matches any array index (how row-array leaves get tagged)
      4. a `<base>_low` / `<base>_high` key adopting the tag of a tagged figure
         named `<base>` anywhere in the payload
      5. nearest ancestor object carrying a `provenance` field (inherited)
@@ -1313,7 +1342,9 @@ const ownProv = (o) => {
 function regLookup(pathArr) {
   const reg = SCHEMA.fields;
   if (!reg || typeof reg !== 'object') return null;
-  const e = reg[pathArr.slice(1).join('.')];
+  // exact dotted path first, then with array indices wildcarded to '*'
+  const e = reg[pathArr.slice(1).join('.')]
+    || reg[pathArr.slice(1).map((s) => (typeof s === 'number' ? '*' : s)).join('.')];
   return e && typeof e.provenance === 'string' ? { tag: e.provenance, src: 'schema' } : null;
 }
 function indexPayload(P) {
@@ -1493,6 +1524,7 @@ function barChart(name, arr, opts = {}) {
   const s = seriesFrom(arr);
   wrap.append(el('div', 'label', opts.title || pretty(name)));
   if (!s) { wrap.append(pill('not in payload', 'absent')); return wrap; }
+  if (opts.labKey) s.labKey = opts.labKey; // caller may relabel the axis (e.g. rank instead of a repeated enum)
   const tagged = !!(leaf('$.' + name + '.0.' + s.valKey) || {}).prov;
   claimPrefix('$.' + name);
   const vals = arr.map((r) => Number(r[s.valKey]) || 0);
@@ -1526,19 +1558,22 @@ function barChart(name, arr, opts = {}) {
     if (!(i % every === 0 || (n <= 14) || isEdge)) return;
     if (n > 14 && !(i % every === 0)) return;
     const t = mk('text');
-    t.setAttribute('x', (i * step + step / 2).toFixed(1));
+    const raw = s.labKey != null ? r[s.labKey] : i;
+    t.textContent = typeof raw === 'string' ? String(raw).slice(0, opts.labMax || 3) : String(raw);
+    // clamp by half the label's width so edge labels stay inside the viewBox
+    const half = t.textContent.length * 3.3;
+    t.setAttribute('x', Math.min(Math.max(i * step + step / 2, half), W - half).toFixed(1));
     t.setAttribute('y', H + 18);
     t.setAttribute('text-anchor', 'middle');
     t.setAttribute('fill', 'var(--muted)');
     t.setAttribute('font-size', '11');
     t.setAttribute('font-family', 'var(--mono)');
-    const raw = s.labKey != null ? r[s.labKey] : i;
-    t.textContent = typeof raw === 'string' ? String(raw).slice(0, opts.labMax || 3) : String(raw);
     svg.append(t);
   });
   if (tagged && vals[peakIdx] > 0) {
     const t = mk('text');
-    t.setAttribute('x', (peakIdx * step + step / 2).toFixed(1));
+    // clamp so a peak in the first or last column keeps its label inside the viewBox
+    t.setAttribute('x', Math.min(Math.max(peakIdx * step + step / 2, 20), W - 20).toFixed(1));
     t.setAttribute('y', Math.max(12, H - (vals[peakIdx] / max) * (H - 14) - 6).toFixed(1));
     t.setAttribute('text-anchor', 'middle');
     t.setAttribute('fill', 'var(--accent)');
@@ -1638,7 +1673,7 @@ function s1(w, P) {
       c.append(el('div', 'label', label), pill('not in payload', 'absent'), el('div', 'note', note + ' · absent from this payload'));
       return c;
     }
-    return figEl(cand[0].path, label, { fmt: 'dec1', unit: 'h', size: 'stat', note });
+    return figEl(cand[0].path, label, { fmt: 'dec2', unit: 'h', size: 'stat', note });
   };
   const trio = el('div', 'grid');
   trio.append(
@@ -1790,6 +1825,56 @@ function s5(w, P) {
   w.append(row);
 }
 
+function sProj(w, P) {
+  head(w, 'Projects', 'Each project directory’s own timestamps, merged and clustered by the same method as the all-projects headline. Project names are filesystem paths and are never published: rank 1 carries the fixed label “primary project”, every other rank the label “other”.');
+  const rows = Array.isArray(P.per_project) ? P.per_project.filter((r) => r && typeof r === 'object') : [];
+  if (!rows.length) {
+    const c = el('div', 'fig');
+    c.append(el('div', 'label', 'per project'), pill('not in payload', 'absent'), el('div', 'note', 'no per-project rows in this payload'));
+    w.append(c);
+    return;
+  }
+  // keys found by concept, not exact name: the hours column matches /hour/, the
+  // rank column /rank/, the label is whatever allowlisted string the row carries
+  const first = rows[0];
+  const hoursKey = Object.keys(first).find((k) => typeof first[k] === 'number' && /hour/.test(k));
+  const rankKey = Object.keys(first).find((k) => typeof first[k] === 'number' && /rank/.test(k));
+  const labelKey = Object.keys(first).find((k) => typeof first[k] === 'string');
+  if (!hoursKey) {
+    const c = el('div', 'fig');
+    c.append(el('div', 'label', 'per project'), pill('not in payload', 'absent'), el('div', 'note', 'per-project rows carry no hours column this page recognizes'));
+    w.append(c);
+    return;
+  }
+  let topIdx = 0;
+  rows.forEach((r, i) => {
+    if (rankKey ? r[rankKey] === 1 : (Number(r[hoursKey]) || 0) > (Number(rows[topIdx][hoursKey]) || 0)) topIdx = i;
+  });
+  const topPath = '$.per_project.' + topIdx + '.' + hoursKey;
+  if (labelKey) claim('$.per_project.' + topIdx + '.' + labelKey);
+  const topLabel = labelKey ? pretty(String(rows[topIdx][labelKey])) : 'top project';
+  w.append(figEl(topPath, topLabel + ' · active', { fmt: 'dec2', unit: 'hours', size: 'hero', note: 'the top-ranked project’s share of the clock, clustered exactly like the headline' }));
+  // against the all-projects total: the same-named figure under hours, else the
+  // headline probe s1 uses. Shown side by side, never summed with the rows.
+  const totalLeaf = leaf('$.hours.' + hoursKey)
+    || [...IDX.leaves.values()].find((l) => l.kind === 'number' && /^\$\.hours\.[a-z0-9_]+$/.test(l.path) && /(global|union).*hours$|timeline.*hours$/.test(l.key) && !/_(low|high)$/.test(l.key));
+  const g = el('div', 'grid');
+  const topLeaf = leaf(topPath);
+  if (totalLeaf) {
+    g.append(figEl(totalLeaf.path, 'all projects · ' + pretty(totalLeaf.key), { fmt: 'dec2', unit: 'h', size: 'stat', note: 'the merged clock across every project; the bars below cannot be summed to reproduce it, because projects worked inside one gap window overlap' }));
+    if (topLeaf && topLeaf.prov && totalLeaf.prov && totalLeaf.value > 0) {
+      g.append(computedEl((topLeaf.value / totalLeaf.value) * 100, 'share of the all-projects clock', { fmt: 'pct1', note: 'top project hours over ' + pretty(totalLeaf.key) + ', computed by this page' }));
+    }
+  } else {
+    const c = el('div', 'fig');
+    c.append(el('div', 'label', 'all-projects total'), pill('not in payload', 'absent'), el('div', 'note', 'no all-projects timeline figure in this payload to compare against'));
+    g.append(c);
+  }
+  g.append(computedEl(rows.length, 'projects ranked', { note: 'count of per-project rows, computed by this page' }));
+  w.append(g);
+  w.append(barChart('per_project', rows, { title: 'hours by project rank', labKey: rankKey || undefined, note: 'one bar per project directory; axis labels are ranks, never names' }));
+}
+
 function s6(w, P) {
   head(w, 'Deep dives');
   // subagents: two methods, disagreement surfaced
@@ -1884,7 +1969,7 @@ function s7(w, P) {
   [
     'its own provenance field on the figure node',
     'a measured_at stamp on the figure node (the snapshot clock, never the render clock)',
-    'a per-field entry in wrapped.schema.json, read at load, if the schema declares one',
+    'a per-field entry in wrapped.schema.json, read at load, if the schema declares one (a * path segment matches any array index; this is how row-array leaves like per_day and per_project earn their tags)',
     'a _low/_high pair adopting the tag of a same-named tagged figure elsewhere in the payload',
     'the nearest ancestor object carrying a provenance field (shown as inherited)',
     'nothing: the figure is UNTAGGED and this page withholds it behind a visible placeholder',
@@ -2003,6 +2088,20 @@ function summaryRows() {
   }
   push('cost', rangeMini('$.cost.total_usd_low', '$.cost.total_usd_high', 'usd0'));
   push('sessions', single('$.archive.main_session_files', 'int'));
+  push('top project', (() => {
+    const rows = Array.isArray(STATE.P.per_project) ? STATE.P.per_project : [];
+    if (!rows.length || typeof rows[0] !== 'object') return null;
+    const hoursKey = Object.keys(rows[0]).find((k) => typeof rows[0][k] === 'number' && /hour/.test(k));
+    const rankKey = Object.keys(rows[0]).find((k) => typeof rows[0][k] === 'number' && /rank/.test(k));
+    if (!hoursKey) return null;
+    let topIdx = 0;
+    rows.forEach((r, i) => { if (rankKey ? r[rankKey] === 1 : (Number(r[hoursKey]) || 0) > (Number(rows[topIdx][hoursKey]) || 0)) topIdx = i; });
+    const l = leaf('$.per_project.' + topIdx + '.' + hoursKey);
+    if (!l || !l.prov) return null;
+    const line = el('span', 'numline');
+    line.append(el('span', 'num small-num', FMT.dec1(l.value) + ' h'), provPill(l.prov));
+    return line;
+  })());
   push('prompts', (() => {
     const a = leaf('$.prompts.by_promptid'), b = leaf('$.prompts.by_queue_operation');
     if (!a || !b || !a.prov || !b.prov) return null;
@@ -2043,7 +2142,7 @@ function buildDeck() {
   const app = $('#app');
   app.textContent = '';
   SLIDES = [];
-  const defs = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9];
+  const defs = [s0, s1, s2, s3, s4, s5, sProj, s6, s7, s8, s9];
   defs.forEach((fn, i) => {
     const sec = slideSec('s' + i);
     const w = wrapIn(sec);

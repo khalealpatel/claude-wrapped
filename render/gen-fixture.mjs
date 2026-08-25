@@ -11,6 +11,8 @@
 //   - _low/_high range pair whose base name matches a tagged field elsewhere
 //   - mode:"range" method pairs
 //   - an UNTAGGED naked number (must render as a withheld placeholder, never a figure)
+//   - per_project rows whose naked numbers are tagged only via the schema's
+//     `fields` registry (wildcard paths), exercising resolution rule 3
 //   - a novel top-level section no renderer was written for (must not break anything)
 //
 // Every string value is drawn from the schema's exact allowlist or verified against a
@@ -86,6 +88,15 @@ const perDay = [...Array(12)].map((_, i) => ({
   [key('active_hours')]: rf(0, 20, 2),
   [key('record_count')]: ri(0, 16000),
 }));
+
+// rank mirrors G4: sorted by hours descending, rank 1 dominant on purpose
+const perProject = [rf(100, 200, 2), ...[...Array(7)].map(() => rf(0, 10, 2))]
+  .sort((a, b) => b - a)
+  .map((h, i) => ({
+    [key('rank')]: i + 1,
+    [key('label')]: i === 0 ? lit('primary_project') : lit('other'),
+    [key('global_timeline_hours')]: h,
+  }));
 
 const spanLow = rf(180, 220, 2);
 const spanHigh = rf(240, 280, 2);
@@ -180,6 +191,7 @@ const fixture = {
   [key('per_day')]: perDay,
   [key('per_hour')]: perHour,
   [key('per_weekday')]: perWeekday,
+  [key('per_project')]: perProject,
   // A section no renderer was written for. Added-field resilience test:
   // the page must surface it generically and must not break.
   [key('novel_dimension')]: {
