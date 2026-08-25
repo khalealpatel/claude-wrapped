@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "description": "Allowlist contract for out/public.json. redact.test.mjs walks the published payload recursively and asserts EVERY string value matches one of the exact literals or one of the patterns below. Anything else is a redaction failure. This is a strict allowlist, not a denylist: new vocabulary must be added here deliberately, which is the point. Filesystem paths, session ids, project directory names, API keys, and raw message bodies are all excluded by construction because none of them can match.",
   "key_pattern": "^[a-z0-9_]+$",
   "strings": {
@@ -9,6 +9,7 @@
     },
     "exact": [
       "1.0.0",
+      "1.1.0",
       "<synthetic>",
       "America/Chicago",
       "Friday",

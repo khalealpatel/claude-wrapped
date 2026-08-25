@@ -174,6 +174,42 @@ function cluster(ts, thresholdMs) {
   return { capMs: cap, splitMs: split, gapsOverThreshold: over };
 }
 
+// ─── F1: global timeline, and per-lane concurrency ──────────────────────────
+//
+// A single transcript's own split_and_sum is a "session" run: a maximal chain of
+// timestamps with no gap >= threshold. sessionIntervals returns the [start, end]
+// span (ms) of every such run in one file. The sum of (end - start) across all
+// runs in a file is exactly that file's split_and_sum contribution (telescoping
+// sum of the same sub-threshold gaps cluster() already sums), so mean concurrency
+// below is computed from numbers already on hand rather than re-derived.
+function sessionIntervals(ts, thresholdMs) {
+  if (ts.length === 0) return [];
+  const out = [];
+  let segStart = ts[0], prev = ts[0];
+  for (let i = 1; i < ts.length; i++) {
+    const t = ts[i];
+    if (t - prev >= thresholdMs) { out.push([segStart, prev]); segStart = t; }
+    prev = t;
+  }
+  out.push([segStart, prev]);
+  return out;
+}
+
+// Sweep-line peak overlap across a set of [start, end] intervals (inclusive).
+// End events are ordered before start events at the same instant is NOT what we
+// want here (that would undercount a lane ending exactly as another begins), so
+// end events fire one ms after `end`, guaranteeing an instant inside every
+// interval is counted, including a single-timestamp (zero-width) session.
+function peakConcurrency(intervals) {
+  if (intervals.length === 0) return 0;
+  const events = [];
+  for (const [s, e] of intervals) { events.push([s, 1]); events.push([e + 1, -1]); }
+  events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let cur = 0, peak = 0;
+  for (const [, d] of events) { cur += d; if (cur > peak) peak = cur; }
+  return peak;
+}
+
 // ─── main ───────────────────────────────────────────────────────────────────
 
 function main() {
@@ -204,6 +240,10 @@ function main() {
   let mainSidechainFiles = 0, sessionsWithTs = 0;
   const sweep = new Map(SWEEP_MINUTES.map((m) => [m, { capMs: 0, splitMs: 0, gapsOverThreshold: 0 }]));
   const primaryMs = PRIMARY_THRESHOLD_MIN * 60000;
+  // F1: every timestamp from every main transcript, merged, for the global timeline.
+  const allMainTs = [];
+  // F1: per-file session spans (primary threshold only), for peak/mean concurrency.
+  const mainIntervals = [];
 
   for (const { file } of mainFiles) {
     const s = scanFile(file);
@@ -221,6 +261,8 @@ function main() {
       const agg = sweep.get(mins);
       agg.capMs += c.capMs; agg.splitMs += c.splitMs; agg.gapsOverThreshold += c.gapsOverThreshold;
     }
+    for (const t of s.ts) allMainTs.push(t);
+    for (const iv of sessionIntervals(s.ts, primaryMs)) mainIntervals.push(iv);
     // D3: per-bucket ACTIVE HOURS, split_and_sum at the primary threshold.
     // Each counted gap is attributed to the bucket of its EARLIER timestamp.
     // Gaps straddling a bucket boundary are not subdivided; documented, not hidden.
@@ -241,22 +283,29 @@ function main() {
   }
 
   // ── D5: subagent split, two independent methods ──
+  // F2: cc_hours needs each subagent transcript's own active time too, so this
+  // scan reads full timestamps (scanFile), not just a sidechain-flag grep. One
+  // readFileSync per subagent file serves both: sidechainTrue>0 replaces the old
+  // raw.includes check exactly (that check was true iff SOME line in the file
+  // contained the literal substring, which is what per-line sidechainTrue>0 means).
   let subSidechainFiles = 0;
+  let subAgentActiveMs = 0;
   for (const { file } of subFiles) {
-    const raw = fs.readFileSync(file, 'utf8');
-    if (raw.includes('"isSidechain":true')) subSidechainFiles++;
+    const s = scanFile(file);
+    if (s.sidechainTrue > 0) subSidechainFiles++;
+    subAgentActiveMs += cluster(s.ts, primaryMs).splitMs;
   }
   const byPath = subFiles.length;
   const bySidechain = subSidechainFiles + mainSidechainFiles;
   const subAgree = byPath === bySidechain;
 
-  // ── D1 headline + inflation ──
+  // ── D1: per-file split_and_sum + inflation (kept for comparison, NOT the headline) ──
   const primary = sweep.get(PRIMARY_THRESHOLD_MIN);
   const capHours = primary.capMs / 3600000;
-  const splitHours = primary.splitMs / 3600000;
+  const splitHours = primary.splitMs / 3600000; // per_file_split_and_sum
   const inflationHours = (primary.gapsOverThreshold * primaryMs) / 3600000;
 
-  // ── D2: sensitivity sweep ──
+  // ── D2: sensitivity sweep, per-file ──
   const sweepRows = SWEEP_MINUTES.map((m) => {
     const a = sweep.get(m);
     return {
@@ -267,10 +316,45 @@ function main() {
       inflation_hours: r2((a.gapsOverThreshold * m * 60000) / 3600000),
     };
   });
-  const splitVals = sweepRows.map((r) => r.split_and_sum_hours);
-  const sMin = Math.min(...splitVals), sMax = Math.max(...splitVals);
-  const spread = sMax === 0 ? 0 : (sMax - sMin) / sMax;
+
+  // ── F1: GLOBAL TIMELINE, the real fix ──────────────────────────────────────
+  // Every timestamp from every main transcript, merged and sorted once, then
+  // clustered once with the same split_and_sum semantics. A gap only counts as
+  // idle if NOTHING was happening in ANY transcript, which fixes both errors at
+  // once: it stops double-counting concurrent lanes, and it stops scoring a lane
+  // as idle just because it personally had no message while a sibling lane did.
+  allMainTs.sort((a, b) => a - b);
+  const globalSweep = new Map(SWEEP_MINUTES.map((m) => [m, cluster(allMainTs, m * 60000)]));
+  const globalPrimary = globalSweep.get(PRIMARY_THRESHOLD_MIN);
+  const globalTimelineHours = globalPrimary.splitMs / 3600000; // the new headline
+  const globalSweepRows = SWEEP_MINUTES.map((m) => {
+    const a = globalSweep.get(m);
+    return {
+      threshold_minutes: m,
+      cap_and_sum_hours: r2(a.capMs / 3600000),
+      split_and_sum_hours: r2(a.splitMs / 3600000),
+      gaps_over_threshold: a.gapsOverThreshold,
+      inflation_hours: r2((a.gapsOverThreshold * m * 60000) / 3600000),
+    };
+  });
+  const globalSplitVals = globalSweepRows.map((r) => r.split_and_sum_hours);
+  const gMin = Math.min(...globalSplitVals), gMax = Math.max(...globalSplitVals);
+  const spread = gMax === 0 ? 0 : (gMax - gMin) / gMax;
+  // The headline metric is now global_timeline, so headline_mode is driven by
+  // ITS sweep spread, not the per-file sweep's spread.
   const headlineMode = spread > SWEEP_RANGE_TRIGGER ? 'range' : 'point';
+
+  // concurrency_overlap_hours: the hours per_file_split_and_sum double-counts by
+  // summing lanes independently instead of merging them. Never blended into
+  // either input figure; reported alongside both.
+  const concurrencyOverlapHours = r2(splitHours - globalTimelineHours);
+
+  // peak/mean concurrent MAIN lanes (not subagents: this is about the operator's
+  // parallel Claude Code sessions). mean is exact, not resampled: the sum of each
+  // file's own session-run durations equals per_file split_and_sum by
+  // construction (see sessionIntervals), so mean = per_file / global directly.
+  const peakConcurrentLanes = peakConcurrency(mainIntervals);
+  const meanConcurrentLanes = globalPrimary.splitMs === 0 ? 0 : r2(primary.splitMs / globalPrimary.splitMs);
 
   // ── D4: prompt count, two independent methods ──
   const promptDelta = Math.abs(promptIds.size - queueEnqueue);
@@ -295,8 +379,17 @@ function main() {
   }
   const anyAssumed = costRows.some((c) => c.rate_source === 'assumed');
 
-  // ── PART 4C: two clocks, declared, never blended ──
-  const clockRatio = splitHours === 0 ? 0 : capHours / splitHours;
+  // ── F2: cc_hours REDEFINED. The old definition (cap_and_sum on main files) was
+  // meaningless: its "ratio" was just cap_and_sum/split_and_sum, the inflation
+  // figure relabeled, not a second clock. The new definition sums each
+  // transcript's OWN split_and_sum active time, per-file, across every
+  // transcript including the 290 subagent files, deliberately NOT merging
+  // concurrent lanes. That makes it agent-work-hours: how much computation ran,
+  // a genuinely different unit from wall_clock_active_hours (human-present-hours,
+  // now = global_timeline_hours). ──
+  const ccHoursMs = primary.splitMs + subAgentActiveMs;
+  const ccHours = r2(ccHoursMs / 3600000);
+  const clockRatio = globalPrimary.splitMs === 0 ? 0 : ccHoursMs / globalPrimary.splitMs;
 
   const tokenTotals = {};
   for (const k of USAGE_KEYS) tokenTotals[k] = 0;
@@ -315,18 +408,23 @@ function main() {
   }));
 
   const full = {
-    schema_version: '1.0.0',
+    schema_version: '1.1.0',
     generated_at: MEASURED_AT,
     clock_source: 'archive_max_mtime',
     timezone: TZ,
     definitions: {
       cap_and_sum: 'prior-art semantics: activeMs += min(gap, threshold). A gap of any size still contributes up to threshold. Does NOT split sessions.',
-      split_and_sum: 'a gap >= threshold ENDS the session and contributes ZERO. This is the measured wall-clock figure.',
-      inflation_hours: 'exactly (gaps_over_threshold * threshold). The arithmetic difference cap_and_sum - split_and_sum.',
-      wall_clock_active_hours: 'MEASURED. split_and_sum at the primary threshold.',
-      cc_hours: 'DERIVED, declared by this extractor because PART 4C left it undefined: cap_and_sum at the primary threshold, i.e. session-attributable hours including idle credited up to the cap. Never summed with or compared against wall_clock_active_hours.',
-      clock_ratio: 'cc_hours / wall_clock_active_hours, MEASURED from this archive. Not assumed.',
-      bucket_attribution: 'each counted gap is attributed to the America/Chicago bucket of its EARLIER timestamp; gaps straddling a boundary are not subdivided.',
+      split_and_sum: 'a gap >= threshold ENDS the session and contributes ZERO.',
+      inflation_hours: 'exactly (gaps_over_threshold * threshold). The arithmetic difference cap_and_sum - split_and_sum, at whatever grouping (per-file or global) it is reported under.',
+      per_file_split_and_sum_hours: 'split_and_sum applied independently to EACH main transcript, then summed. Double-counts hours when lanes run in parallel, AND undercounts a lane as idle if it personally had no message while a sibling lane did. Kept for comparison; NOT the headline.',
+      global_timeline_hours: 'F1, the real fix, and the headline. Every timestamp from every main transcript merged into one sorted timeline, then split_and_sum clustered ONCE. A gap counts as idle only if nothing was happening in ANY transcript. MEASURED.',
+      concurrency_overlap_hours: 'per_file_split_and_sum_hours minus global_timeline_hours. The hours per-file summing double-counted by treating concurrent lanes as independent instead of merging them.',
+      peak_concurrent_lanes: 'MEASURED via sweep-line over each main transcript\'s own split_and_sum session spans (primary threshold). The largest number of main transcripts simultaneously inside an active session at any one instant.',
+      mean_concurrent_lanes: 'MEASURED. per_file_split_and_sum_hours / global_timeline_hours: the time-weighted average number of main transcripts simultaneously active across all globally-active time. Exact, not resampled: a file\'s own session-span durations sum to exactly its split_and_sum contribution by construction.',
+      wall_clock_active_hours: 'alias for global_timeline_hours: the real, deduplicated hours the operator was present in ANY lane.',
+      cc_hours: 'REDEFINED by F2 (the old definition was cap_and_sum on main files only, i.e. the inflation figure relabeled, not a second clock). Sum of each transcript\'s OWN split_and_sum active time, per-file, across ALL transcripts including the 290 subagent files, deliberately NOT merging concurrent lanes. This is agent-work-hours (how much computation ran), a genuinely different unit from wall_clock_active_hours (human-present-hours).',
+      clock_ratio: 'cc_hours / global_timeline_hours (== wall_clock_active_hours). provenance=derived because cc_hours itself is a derived, not directly-measured, unit.',
+      bucket_attribution: 'each counted gap is attributed to the America/Chicago bucket of its EARLIER timestamp; gaps straddling a boundary are not subdivided. Per-file semantics (unchanged by F1; per_day/per_hour/per_weekday are not headline figures).',
     },
     archive: {
       main_session_files: stamp(mainFiles.length),
@@ -338,18 +436,24 @@ function main() {
     },
     hours: {
       primary_threshold_minutes: PRIMARY_THRESHOLD_MIN,
-      cap_and_sum_hours: stamp(r2(capHours)),
-      split_and_sum_hours: stamp(r2(splitHours)),
-      gaps_over_threshold: stamp(primary.gapsOverThreshold),
-      inflation_hours: stamp(r2(inflationHours)),
       headline_mode: headlineMode,
-      sweep_spread_fraction: r4(spread),
-      sweep: sweepRows,
+      per_file_split_and_sum_hours: stamp(r2(splitHours)),
+      per_file_cap_and_sum_hours: stamp(r2(capHours)),
+      per_file_gaps_over_threshold: stamp(primary.gapsOverThreshold),
+      per_file_inflation_hours: stamp(r2(inflationHours)),
+      per_file_sweep: sweepRows,
+      global_timeline_hours: stamp(r2(globalTimelineHours)),
+      global_timeline_gaps_over_threshold: stamp(globalPrimary.gapsOverThreshold),
+      global_timeline_sweep_spread_fraction: r4(spread),
+      global_timeline_sweep: globalSweepRows,
+      concurrency_overlap_hours: stamp(concurrencyOverlapHours),
+      peak_concurrent_lanes: stamp(peakConcurrentLanes),
+      mean_concurrent_lanes: stamp(meanConcurrentLanes),
     },
     clocks: {
-      wall_clock_active_hours: { value: r2(splitHours), provenance: 'measured' },
-      cc_hours: { value: r2(capHours), provenance: 'derived' },
-      clock_ratio: { value: r4(clockRatio), provenance: 'measured' },
+      wall_clock_active_hours: { value: r2(globalTimelineHours), provenance: 'measured' },
+      cc_hours: { value: ccHours, provenance: 'derived' },
+      clock_ratio: { value: r4(clockRatio), provenance: 'derived' },
     },
     prompts: {
       by_promptid: stamp(promptIds.size),
@@ -384,7 +488,7 @@ function main() {
   // No project names, no session ids, no file paths, no free text. Definitions and
   // the pricing note are deliberately dropped: prose cannot pass the allowlist.
   const pub = {
-    schema_version: '1.0.0',
+    schema_version: '1.1.0',
     generated_at: MEASURED_AT,
     clock_source: 'archive_max_mtime',
     timezone: TZ,
@@ -398,13 +502,19 @@ function main() {
     hours: {
       primary_threshold_minutes: PRIMARY_THRESHOLD_MIN,
       headline_mode: headlineMode,
-      wall_clock_active_hours_low: r2(sMin),
-      wall_clock_active_hours_high: r2(sMax),
-      split_and_sum_hours: full.hours.split_and_sum_hours,
-      cap_and_sum_hours: full.hours.cap_and_sum_hours,
-      gaps_over_threshold: full.hours.gaps_over_threshold,
-      inflation_hours: full.hours.inflation_hours,
-      sweep: sweepRows,
+      global_timeline_hours_low: r2(gMin),
+      global_timeline_hours_high: r2(gMax),
+      global_timeline_hours: full.hours.global_timeline_hours,
+      global_timeline_gaps_over_threshold: full.hours.global_timeline_gaps_over_threshold,
+      global_timeline_sweep: globalSweepRows,
+      per_file_split_and_sum_hours: full.hours.per_file_split_and_sum_hours,
+      per_file_cap_and_sum_hours: full.hours.per_file_cap_and_sum_hours,
+      per_file_gaps_over_threshold: full.hours.per_file_gaps_over_threshold,
+      per_file_inflation_hours: full.hours.per_file_inflation_hours,
+      per_file_sweep: sweepRows,
+      concurrency_overlap_hours: full.hours.concurrency_overlap_hours,
+      peak_concurrent_lanes: full.hours.peak_concurrent_lanes,
+      mean_concurrent_lanes: full.hours.mean_concurrent_lanes,
     },
     clocks: full.clocks,
     prompts: full.prompts,
@@ -433,8 +543,10 @@ function main() {
   fs.writeFileSync(new URL('public.json', outDir), stableStringify(pub));
 
   console.log(`scanned ${mainFiles.length} main + ${subFiles.length} subagent = ${mainFiles.length + subFiles.length} files`);
-  console.log(`D1  cap_and_sum ${r2(capHours)}h | split_and_sum ${r2(splitHours)}h | gaps>=${PRIMARY_THRESHOLD_MIN}m ${primary.gapsOverThreshold} | INFLATION ${r2(inflationHours)}h`);
-  console.log(`D2  sweep spread ${(spread * 100).toFixed(1)}% -> headline_mode=${headlineMode}`);
+  console.log(`F1  GLOBAL_TIMELINE ${r2(globalTimelineHours)}h (headline_mode=${headlineMode}, sweep spread ${(spread * 100).toFixed(1)}%) | per_file_split_and_sum ${r2(splitHours)}h | concurrency_overlap ${concurrencyOverlapHours}h`);
+  console.log(`F1  peak_concurrent_lanes ${peakConcurrentLanes} | mean_concurrent_lanes ${meanConcurrentLanes}`);
+  console.log(`F2  cc_hours(agent-work-hours, main+sub) ${ccHours}h | clock_ratio(cc_hours/global_timeline) ${r4(clockRatio)}`);
+  console.log(`D1  per-file: cap_and_sum ${r2(capHours)}h | split_and_sum ${r2(splitHours)}h | gaps>=${PRIMARY_THRESHOLD_MIN}m ${primary.gapsOverThreshold} | INFLATION ${r2(inflationHours)}h`);
   console.log(`D4  prompts promptId=${promptIds.size} queueOp=${queueEnqueue} delta=${promptDelta} mode=${promptMode}`);
   console.log(`D5  subagents byPath=${byPath} bySidechain=${bySidechain} ${subAgree ? 'AGREE' : 'DISAGREE'}`);
   console.log(`cost $${r2(totalVerified)} (verified only) .. $${r2(totalAll)} (incl assumed) provenance=${anyAssumed ? 'estimated' : 'measured'}`);
