@@ -1,0 +1,8 @@
+This project is dependency-free: extract.mjs, archaeology.mjs, and
+render/index.html use only the Node.js standard library and browser
+built-ins (no npm packages, no CDN scripts, no external fonts).
+
+~/reference/ (checked 2026-08-25) does not exist on this machine, and no
+code in this repository was derived, copied, or adapted from any other
+MIT-licensed or otherwise externally licensed project. No third-party
+attribution is required.
