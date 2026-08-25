@@ -9,6 +9,6 @@
   },
   "scripts": {
     "extract": "node extract.mjs",
-    "test": "node --test redact.test.mjs"
+    "test": "node --test redact.test.mjs buckets.test.mjs"
   }
 }

@@ -244,9 +244,14 @@ function main() {
   const allMainTs = [];
   // F1: per-file session spans (primary threshold only), for peak/mean concurrency.
   const mainIntervals = [];
+  // G4: per-project timestamps, for a per-project global-timeline breakdown.
+  const perProjectTs = new Map();
 
-  for (const { file } of mainFiles) {
+  for (const { file, project } of mainFiles) {
     const s = scanFile(file);
+    let projTs = perProjectTs.get(project);
+    if (!projTs) { projTs = []; perProjectTs.set(project, projTs); }
+    for (const t of s.ts) projTs.push(t);
     records += s.records; assistantMsgs += s.assistantMsgs; queueEnqueue += s.queueEnqueue;
     for (const p of s.promptIds) promptIds.add(p);
     if (s.sidechainTrue > 0) mainSidechainFiles++;
@@ -283,17 +288,24 @@ function main() {
   }
 
   // ── D5: subagent split, two independent methods ──
-  // F2: cc_hours needs each subagent transcript's own active time too, so this
-  // scan reads full timestamps (scanFile), not just a sidechain-flag grep. One
-  // readFileSync per subagent file serves both: sidechainTrue>0 replaces the old
-  // raw.includes check exactly (that check was true iff SOME line in the file
-  // contained the literal substring, which is what per-line sidechainTrue>0 means).
+  // G3: byPath(297) vs bySidechain(290) disagree by exactly 7 files. Direct
+  // inspection of those 7 (not assumed from the prior report) shows all 7 are
+  // "journal.jsonl" workflow-bookkeeping files: first record type "started", no
+  // "isSidechain" field at all, no "timestamp" field at all. transcript_active_hours
+  // (G2's rename of cc_hours) must count real subagent TRANSCRIPTS, not every
+  // .jsonl path under a session directory, so the discriminator is isSidechain,
+  // never the path glob that produced `subFiles`. subAgentActiveMsAll is kept
+  // and printed purely to prove the before/after delta is what it should be
+  // (currently zero, because journal.jsonl has no "timestamp" field for cluster()
+  // to sum, but the filter is now real rather than accidental).
   let subSidechainFiles = 0;
-  let subAgentActiveMs = 0;
+  let subAgentActiveMsAll = 0; // before: every path under a session dir, unfiltered
+  let subAgentActiveMsSidechain = 0; // after: isSidechain-confirmed transcripts only
   for (const { file } of subFiles) {
     const s = scanFile(file);
-    if (s.sidechainTrue > 0) subSidechainFiles++;
-    subAgentActiveMs += cluster(s.ts, primaryMs).splitMs;
+    const active = cluster(s.ts, primaryMs).splitMs;
+    subAgentActiveMsAll += active;
+    if (s.sidechainTrue > 0) { subSidechainFiles++; subAgentActiveMsSidechain += active; }
   }
   const byPath = subFiles.length;
   const bySidechain = subSidechainFiles + mainSidechainFiles;
@@ -327,6 +339,53 @@ function main() {
   const globalSweep = new Map(SWEEP_MINUTES.map((m) => [m, cluster(allMainTs, m * 60000)]));
   const globalPrimary = globalSweep.get(PRIMARY_THRESHOLD_MIN);
   const globalTimelineHours = globalPrimary.splitMs / 3600000; // the new headline
+
+  // G1: per_day/per_hour/per_weekday, rebucketed off the SAME global merged
+  // timeline instead of per-file. Identical loop shape to the old D3 per-file
+  // bucketing below, just walking allMainTs (already deduplicated of concurrent
+  // lanes) instead of one file's s.ts at a time. Because this is the exact same
+  // set of sub-threshold gaps cluster() already sums into globalPrimary.splitMs,
+  // just partitioned by calendar bucket instead of totalled, sum(bucket ms)
+  // equals globalPrimary.splitMs up to floating-point reordering (mechanically
+  // asserted in buckets.test.mjs, not just claimed here).
+  const perDayMsGlobal = new Map(), perHourMsGlobal = new Map(), perDowMsGlobal = new Map();
+  for (let i = 1; i < allMainTs.length; i++) {
+    const g = allMainTs[i] - allMainTs[i - 1];
+    if (g >= primaryMs) continue;
+    const b = chicago(allMainTs[i - 1]);
+    perDayMsGlobal.set(b.date, (perDayMsGlobal.get(b.date) || 0) + g);
+    perHourMsGlobal.set(b.hour, (perHourMsGlobal.get(b.hour) || 0) + g);
+    perDowMsGlobal.set(b.weekday, (perDowMsGlobal.get(b.weekday) || 0) + g);
+  }
+
+  // G4: per-project global_timeline_hours. Each project's OWN timestamps merged
+  // and clustered the same way as the all-projects headline, so a project's
+  // figure is directly comparable in method, not just in scale. NOTE (honest
+  // gap, not hidden): summed across projects this will NOT equal
+  // globalTimelineHours if the operator worked two projects within one
+  // threshold window of each other - that is the same concurrency-double-count
+  // shape F1 fixed at the file level, just recurring one level up at the
+  // project level. Sorted by hours desc, tie-broken by project name asc so
+  // output order (and therefore output bytes) stays deterministic across runs
+  // even though the project name itself is never published.
+  const projectRows = [...perProjectTs.entries()]
+    .map(([project, ts]) => {
+      const sorted = [...ts].sort((a, b) => a - b);
+      return { project, global_timeline_hours: r2(cluster(sorted, primaryMs).splitMs / 3600000) };
+    })
+    .sort((a, b) => b.global_timeline_hours - a.global_timeline_hours || a.project.localeCompare(b.project))
+    .map((row, i) => ({ rank: i + 1, ...row }));
+  // pub: project directory names are filesystem paths and are NOT publishable
+  // (schema's own filesystem_path negative fixture proves the walker rejects
+  // them). Only rank + hours are numbers; the only string is a fixed,
+  // allowlisted label - "primary_project" for rank 1, "other" for every other
+  // rank - never the actual name.
+  const pubProjectRows = projectRows.map((r) => ({
+    rank: r.rank,
+    label: r.rank === 1 ? 'primary_project' : 'other',
+    global_timeline_hours: r.global_timeline_hours,
+  }));
+
   const globalSweepRows = SWEEP_MINUTES.map((m) => {
     const a = globalSweep.get(m);
     return {
@@ -379,31 +438,60 @@ function main() {
   }
   const anyAssumed = costRows.some((c) => c.rate_source === 'assumed');
 
-  // ── F2: cc_hours REDEFINED. The old definition (cap_and_sum on main files) was
-  // meaningless: its "ratio" was just cap_and_sum/split_and_sum, the inflation
-  // figure relabeled, not a second clock. The new definition sums each
-  // transcript's OWN split_and_sum active time, per-file, across every
-  // transcript including the 290 subagent files, deliberately NOT merging
-  // concurrent lanes. That makes it agent-work-hours: how much computation ran,
-  // a genuinely different unit from wall_clock_active_hours (human-present-hours,
-  // now = global_timeline_hours). ──
-  const ccHoursMs = primary.splitMs + subAgentActiveMs;
-  const ccHours = r2(ccHoursMs / 3600000);
-  const clockRatio = globalPrimary.splitMs === 0 ? 0 : ccHoursMs / globalPrimary.splitMs;
+  // ── G2: cc_hours / clock_ratio RENAMED, not just redefined. 289.42h / 204.5h
+  // = 1.4152 is "mean transcripts simultaneously active, including subagents" -
+  // a CONCURRENCY measure. It is not, and cannot become, a measure of how much
+  // output the operator's work produced per wall-clock hour: that is a claim
+  // about RESULTS, and nothing in a timestamp says whether a message advanced
+  // the work or not. Naming it cc_hours/clock_ratio invited exactly that
+  // misreading, so the field names now say what they measure:
+  //   transcript_active_hours    (was cc_hours)
+  //   mean_transcript_concurrency (was clock_ratio)
+  // work_output_multiplier stays UNKNOWN below, explicitly, rather than publish
+  // a number under a name that reads as though it answers the productivity
+  // question it does not.
+  //
+  // G3: uses subAgentActiveMsSidechain (isSidechain-confirmed only), not
+  // subAgentActiveMsAll (which would silently include the 7 non-transcript
+  // journal.jsonl files if any of them ever gained a timestamp field).
+  const transcriptActiveMs = primary.splitMs + subAgentActiveMsSidechain;
+  const transcriptActiveHours = r2(transcriptActiveMs / 3600000);
+  const meanTranscriptConcurrency = globalPrimary.splitMs === 0 ? 0 : transcriptActiveMs / globalPrimary.splitMs;
+  // reported for G3's before/after proof only, not published
+  const transcriptActiveHoursBeforeSidechainFilter = r2((primary.splitMs + subAgentActiveMsAll) / 3600000);
 
   const tokenTotals = {};
   for (const k of USAGE_KEYS) tokenTotals[k] = 0;
   for (const t of tokensByModel.values()) for (const k of USAGE_KEYS) tokenTotals[k] += t[k];
   const grandTokens = USAGE_KEYS.reduce((s, k) => s + tokenTotals[k], 0);
 
-  const dayRows = [...perDayMs.keys()].sort().map((d) => ({
-    date: d, active_hours: r2((perDayMs.get(d) || 0) / 3600000), record_count: perDayRec.get(d) || 0,
+  // G1: published per_day/per_hour/per_weekday are GLOBAL-timeline-consistent
+  // (rounding is r4, not the usual r2 display precision, specifically so that
+  // summing ~dozens of already-rounded bucket rows cannot drift past the 0.01h
+  // tolerance buckets.test.mjs asserts against the r2 headline; record_count is
+  // an actual count of records, unaffected by which clustering method is used,
+  // so it is shared unchanged between the global and per-file variants).
+  const DOW = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const dayRows = [...perDayMsGlobal.keys()].sort().map((d) => ({
+    date: d, active_hours: r4((perDayMsGlobal.get(d) || 0) / 3600000), record_count: perDayRec.get(d) || 0,
   }));
   const hourRows = [...Array(24).keys()].map((h) => ({
+    hour: h, active_hours: r4((perHourMsGlobal.get(h) || 0) / 3600000), record_count: perHourRec.get(h) || 0,
+  }));
+  const dowRows = DOW.map((d) => ({
+    weekday: d, active_hours: r4((perDowMsGlobal.get(d) || 0) / 3600000), record_count: perDowRec.get(d) || 0,
+  }));
+
+  // OLD per-file-summed bucketing, kept in wrapped.json ONLY (not published) for
+  // comparison. Does NOT sum to global_timeline_hours by construction (that is
+  // the exact double-count/undercount bug F1 fixed for the headline figure).
+  const dayRowsPerFile = [...perDayMs.keys()].sort().map((d) => ({
+    date: d, active_hours: r2((perDayMs.get(d) || 0) / 3600000), record_count: perDayRec.get(d) || 0,
+  }));
+  const hourRowsPerFile = [...Array(24).keys()].map((h) => ({
     hour: h, active_hours: r2((perHourMs.get(h) || 0) / 3600000), record_count: perHourRec.get(h) || 0,
   }));
-  const DOW = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const dowRows = DOW.map((d) => ({
+  const dowRowsPerFile = DOW.map((d) => ({
     weekday: d, active_hours: r2((perDowMs.get(d) || 0) / 3600000), record_count: perDowRec.get(d) || 0,
   }));
 
@@ -422,9 +510,11 @@ function main() {
       peak_concurrent_lanes: 'MEASURED via sweep-line over each main transcript\'s own split_and_sum session spans (primary threshold). The largest number of main transcripts simultaneously inside an active session at any one instant.',
       mean_concurrent_lanes: 'MEASURED. per_file_split_and_sum_hours / global_timeline_hours: the time-weighted average number of main transcripts simultaneously active across all globally-active time. Exact, not resampled: a file\'s own session-span durations sum to exactly its split_and_sum contribution by construction.',
       wall_clock_active_hours: 'alias for global_timeline_hours: the real, deduplicated hours the operator was present in ANY lane.',
-      cc_hours: 'REDEFINED by F2 (the old definition was cap_and_sum on main files only, i.e. the inflation figure relabeled, not a second clock). Sum of each transcript\'s OWN split_and_sum active time, per-file, across ALL transcripts including the 290 subagent files, deliberately NOT merging concurrent lanes. This is agent-work-hours (how much computation ran), a genuinely different unit from wall_clock_active_hours (human-present-hours).',
-      clock_ratio: 'cc_hours / global_timeline_hours (== wall_clock_active_hours). provenance=derived because cc_hours itself is a derived, not directly-measured, unit.',
-      bucket_attribution: 'each counted gap is attributed to the America/Chicago bucket of its EARLIER timestamp; gaps straddling a boundary are not subdivided. Per-file semantics (unchanged by F1; per_day/per_hour/per_weekday are not headline figures).',
+      transcript_active_hours: 'RENAMED from cc_hours (G2: the old name was misleading, not just the old cap_and_sum definition, which F2 had already fixed). Sum of each transcript\'s OWN split_and_sum active time, per-file, across ALL transcripts INCLUDING subagents, restricted to isSidechain-confirmed subagent transcripts only (G3; excludes journal.jsonl workflow-bookkeeping files, which are not transcripts). Deliberately does NOT merge concurrent lanes.',
+      mean_transcript_concurrency: 'RENAMED from clock_ratio (G2). transcript_active_hours / global_timeline_hours: the average number of transcripts (main + subagent) simultaneously active per hour of global wall-clock time. This is a CONCURRENCY measure, not a productivity multiplier: it answers "how many transcripts overlapped," not "how much output resulted." provenance=derived because transcript_active_hours itself is a derived, not directly-measured, unit.',
+      work_output_multiplier: 'UNKNOWN, by design (G2). The operator\'s working belief - roughly 2.5 to 3 CC hours of WORK produced per wall-clock hour present - is a claim about OUTPUT, and nothing in a timestamp says whether a given message advanced the work. mean_transcript_concurrency (how many transcripts overlapped) is frequently misread as an answer to this belief; it is not, it measures a different thing. This field exists so that misreading has somewhere to be corrected instead of silently persisting: the honest answer is UNKNOWN, not an estimate, because no timestamp-derived quantity can measure output.',
+      bucket_attribution: 'each counted gap is attributed to the America/Chicago bucket of its EARLIER timestamp; gaps straddling a boundary are not subdivided. G1: per_day/per_hour/per_weekday are now bucketed from the GLOBAL merged timeline (concurrency-deduplicated, consistent with the global_timeline_hours headline); the OLD per-file-summed bucketing (which does not sum to global_timeline_hours) survives only as per_file_per_day/per_file_per_hour/per_file_per_weekday, wrapped.json only, for comparison.',
+      per_project: 'G4: global_timeline_hours computed the SAME way as the all-projects headline, but merging only one project directory\'s own main-transcript timestamps. Honest gap: summed across projects this will NOT equal the all-projects global_timeline_hours if the operator worked two projects within one threshold window of each other, the same concurrency-double-count shape F1 fixed at the file level, recurring here one level up. wrapped.json carries the real project directory name (not publishable: it is a filesystem path); public.json carries only rank + hours, plus the fixed label "primary_project" for rank 1 and "other" for everything else.',
     },
     archive: {
       main_session_files: stamp(mainFiles.length),
@@ -452,8 +542,9 @@ function main() {
     },
     clocks: {
       wall_clock_active_hours: { value: r2(globalTimelineHours), provenance: 'measured' },
-      cc_hours: { value: ccHours, provenance: 'derived' },
-      clock_ratio: { value: r4(clockRatio), provenance: 'derived' },
+      transcript_active_hours: { value: transcriptActiveHours, provenance: 'derived' },
+      mean_transcript_concurrency: { value: r4(meanTranscriptConcurrency), provenance: 'derived' },
+      work_output_multiplier: { value: 'UNKNOWN', provenance: 'unmeasurable' },
     },
     prompts: {
       by_promptid: stamp(promptIds.size),
@@ -482,6 +573,10 @@ function main() {
     per_day: dayRows,
     per_hour: hourRows,
     per_weekday: dowRows,
+    per_file_per_day: dayRowsPerFile,
+    per_file_per_hour: hourRowsPerFile,
+    per_file_per_weekday: dowRowsPerFile,
+    per_project: projectRows, // internal only: carries real project directory names
   };
 
   // ── public subset: numbers + allowlisted enum labels ONLY ──
@@ -535,6 +630,7 @@ function main() {
     per_day: dayRows,
     per_hour: hourRows,
     per_weekday: dowRows,
+    per_project: pubProjectRows,
   };
 
   const outDir = new URL('./out/', import.meta.url);
@@ -542,10 +638,15 @@ function main() {
   fs.writeFileSync(new URL('wrapped.json', outDir), stableStringify(full));
   fs.writeFileSync(new URL('public.json', outDir), stableStringify(pub));
 
+  const dayGlobalSumHours = r2([...perDayMsGlobal.values()].reduce((a, b) => a + b, 0) / 3600000);
+
   console.log(`scanned ${mainFiles.length} main + ${subFiles.length} subagent = ${mainFiles.length + subFiles.length} files`);
   console.log(`F1  GLOBAL_TIMELINE ${r2(globalTimelineHours)}h (headline_mode=${headlineMode}, sweep spread ${(spread * 100).toFixed(1)}%) | per_file_split_and_sum ${r2(splitHours)}h | concurrency_overlap ${concurrencyOverlapHours}h`);
   console.log(`F1  peak_concurrent_lanes ${peakConcurrentLanes} | mean_concurrent_lanes ${meanConcurrentLanes}`);
-  console.log(`F2  cc_hours(agent-work-hours, main+sub) ${ccHours}h | clock_ratio(cc_hours/global_timeline) ${r4(clockRatio)}`);
+  console.log(`G1  sum(per_day global active_hours) ${dayGlobalSumHours}h vs global_timeline_hours ${r2(globalTimelineHours)}h | delta ${r2(Math.abs(dayGlobalSumHours - globalTimelineHours))}h (asserted <=0.01h in buckets.test.mjs)`);
+  console.log(`G2  transcript_active_hours(concurrency-inclusive, main+sub) ${transcriptActiveHours}h | mean_transcript_concurrency ${r4(meanTranscriptConcurrency)} | work_output_multiplier=UNKNOWN (not derivable from timestamps)`);
+  console.log(`G3  subagent active ms: before(byPath=297,unfiltered) ${transcriptActiveHoursBeforeSidechainFilter}h -> after(isSidechain-confirmed=${subSidechainFiles}) ${transcriptActiveHours}h`);
+  console.log(`G4  per_project global_timeline_hours, top 5 of ${projectRows.length}: ${projectRows.slice(0, 5).map((r) => `#${r.rank} ${r.project}=${r.global_timeline_hours}h`).join(' | ')}`);
   console.log(`D1  per-file: cap_and_sum ${r2(capHours)}h | split_and_sum ${r2(splitHours)}h | gaps>=${PRIMARY_THRESHOLD_MIN}m ${primary.gapsOverThreshold} | INFLATION ${r2(inflationHours)}h`);
   console.log(`D4  prompts promptId=${promptIds.size} queueOp=${queueEnqueue} delta=${promptDelta} mode=${promptMode}`);
   console.log(`D5  subagents byPath=${byPath} bySidechain=${bySidechain} ${subAgree ? 'AGREE' : 'DISAGREE'}`);

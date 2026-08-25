@@ -38,13 +38,17 @@
       "estimated",
       "hours",
       "measured",
+      "other",
       "per_million_tokens",
       "point",
+      "primary_project",
       "range",
       "ratio",
       "split_and_sum",
       "tokens",
+      "UNKNOWN",
       "unknown",
+      "unmeasurable",
       "usd",
       "verified"
     ]
