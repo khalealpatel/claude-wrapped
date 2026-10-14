@@ -1,0 +1,29 @@
+{
+  "name": "activity-panel",
+  "version": "0.1.0",
+  "description": "Claude Code /stats in an always-available panel, identical per surface, plus active hours, lanes, cost range and per-project/per-day breakdowns.",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "repoPath": {
+      "type": "string",
+      "title": "claude-wrapped folder",
+      "description": "Absolute path of the claude-wrapped repository (extract.mjs, reference/, out/).",
+      "default": "/Users/khaleal/claude-wrapped"
+    },
+    "nodePath": {
+      "type": "string",
+      "title": "node binary",
+      "description": "Absolute path of the node that runs extract.mjs.",
+      "default": "/Users/khaleal/.nvm/versions/node/v24.13.1/bin/node"
+    },
+    "extraArgs": {
+      "type": "string",
+      "title": "extra extractor flags",
+      "description": "Space-separated flags appended to the extractor command (for frozen-snapshot checks only), e.g. --projects PATH --now ISO.",
+      "default": ""
+    }
+  },
+  "author": {
+    "name": "Khaleal Patel"
+  }
+}

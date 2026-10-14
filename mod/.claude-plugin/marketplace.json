@@ -1,0 +1,13 @@
+{
+  "name": "wrapped-mods",
+  "description": "Mods built from the claude-wrapped repository: the activity panel.",
+  "owner": {
+    "name": "Khaleal Patel"
+  },
+  "plugins": [
+    {
+      "name": "activity-panel",
+      "source": "./"
+    }
+  ]
+}
