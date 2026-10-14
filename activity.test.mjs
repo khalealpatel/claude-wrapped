@@ -5,18 +5,21 @@
 //   node --test activity.test.mjs
 //
 // PARITY needs the frozen snapshots Stage R captured /stats against, cloned (gitignored) at
-// data/snapshots/a120d and data/snapshots/b120d. They hold real transcripts and stay out
-// of git; a missing snapshot FAILS the parity tests rather than skipping them.
+// data/snapshots/a120d and data/snapshots/b120d. They hold real transcripts and stay out of
+// git, so on a clone without them each parity test is SKIPPED with the missing path as its
+// reason (node:test prints it), never passed. Everything else runs on synthetic trees.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import {
-  parseArgs, runLive, collect, buildActivity, validate, streaks, terminalHeatmap, desktopHeatmap,
-  terminalFromKey, desktopCutoffKey, localKey,
+  parseArgs, runLive, collect, validate, streaks, terminalHeatmap, desktopHeatmap,
+  terminalFromKey, desktopCutoffKey, localKey, writeActivity, acquireRefreshLock,
 } from './extract.mjs';
+import { tree, asst, user, syntheticProjects, SYNTHETIC_NOW, skipUnless } from './synthetic.test.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(HERE, 'reference', 'activity.v1.schema.json'), 'utf8'));
@@ -37,7 +40,8 @@ const CURRENT_STREAK = 3;
 const DESKTOP_SHOT = { sessions: 744, messages: 207070, total: 33866582237, active: 65, peak: 15, fav: 'claude-sonnet-5', hobbit: 'You’ve used ~275,338× more tokens than The Hobbit.',
   rows: [['Sonnet 5', '55.8'], ['Opus 5', '16.2'], ['Fable 5', '10.8'], ['Fable 5.1', '5.4'], ['Sonnet 5.5', '4.5'], ['Opus 4.8', '4.0'], ['Opus 5.5', '2.9'], ['Haiku 4.5', '0.2']] };
 
-function needSnap(dir) { assert.ok(fs.existsSync(dir), `parity snapshot missing: ${dir} (clone the Stage R snapshot there; see README)`); }
+const HOW = 'clone the Stage R snapshot there; see README';
+const SKIP_A = skipUnless(SNAP_A, HOW), SKIP_B = skipUnless(SNAP_B, HOW);
 function live(args) {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'act-')), 'activity.json');
   const opts = parseArgs(['--source', 'live', '--no-cache', '--activity-out', out, ...args]);
@@ -52,8 +56,7 @@ const getA = () => (snapA ??= live(['--projects', SNAP_A, '--now', '2026-10-14T1
 // ─── parity ─────────────────────────────────────────────────────────────────
 
 for (const r of ['all', '7d', '30d']) {
-  test(`parity: terminal ${r} equals the captured /stats exactly`, () => {
-    needSnap(SNAP_A);
+  test(`parity: terminal ${r} equals the captured /stats exactly`, { skip: SKIP_A }, () => {
     const x = getA().terminal.ranges[r], c = TERMINAL_CAPTURE[r];
     assert.equal(x.sessions.value, c.sessions, 'sessions');
     assert.equal(x.messages.value, c.messages, 'messages');
@@ -71,12 +74,10 @@ for (const r of ['all', '7d', '30d']) {
     assert.deepEqual(x.models.slice(0, 4).map((m) => m.share_pct), c.shares, 'model shares');
   });
 }
-test('parity: terminal current streak (all-time, drawn on every range)', () => {
-  needSnap(SNAP_A);
+test('parity: terminal current streak (all-time, drawn on every range)', { skip: SKIP_A }, () => {
   assert.equal(getA().terminal.current_streak.value, CURRENT_STREAK);
 });
-test('parity: desktop card equals both screenshots (replay of the 09:49:49 CDT worker run)', () => {
-  needSnap(SNAP_B);
+test('parity: desktop card equals both screenshots (replay of the 09:49:49 CDT worker run)', { skip: SKIP_B }, () => {
   const p = live(['--projects', SNAP_B, '--now', '2026-10-14T14:49:49Z', '--as-of', '2026-10-14T14:49:49Z', '--exclude-session', '7e51c80b-d041-456d-b3a4-f9c9d7e84a9b', '--desktop-seed', 'none']).payload;
   const a = p.desktop.ranges.all;
   assert.equal(p.desktop.window_from, '2026-04-15');
@@ -89,28 +90,19 @@ test('parity: desktop card equals both screenshots (replay of the 09:49:49 CDT w
   assert.ok(a.books_candidates.some((b) => b.text === DESKTOP_SHOT.hobbit), 'books line');
   assert.deepEqual(a.models.map((m) => [m.display_name, m.share_pct]), DESKTOP_SHOT.rows);
 });
-test('wrong-unit: per-model token sums equal per-day sums, messages equal per-day messages', () => {
-  needSnap(SNAP_A);
-  for (const r of Object.values(getA().terminal.ranges)) {
+function wrongUnit(payload) {
+  for (const r of Object.values(payload.terminal.ranges)) {
     const perDay = r.daily_model_tokens.reduce((s, d) => s + Object.values(d.tokens_by_model).reduce((a, b) => a + b, 0), 0);
     const perModel = r.models.reduce((s, m) => s + m.tokens, 0);
+    assert.ok(perModel > 0, 'a zero total proves nothing');
     assert.equal(perModel, perDay);
     assert.equal(perModel, r.tokens.total.value);
   }
-});
+}
+test('wrong-unit: per-model token sums equal per-day sums (snapshot a120d)', { skip: SKIP_A }, () => wrongUnit(getA()));
+test('wrong-unit: per-model token sums equal per-day sums (synthetic tree)', () => wrongUnit(live(['--projects', syntheticProjects(), '--now', SYNTHETIC_NOW]).payload));
 
 // ─── synthetic transcripts ──────────────────────────────────────────────────
-
-function tree(files) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proj-'));
-  for (const [rel, records] of Object.entries(files)) {
-    const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, records.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n');
-  }
-  return root;
-}
-const asst = (ts, id, tokens, extra = {}) => ({ type: 'assistant', timestamp: ts, isSidechain: false, message: { id, model: 'claude-sonnet-5', usage: { input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }, ...extra });
-const user = (ts, extra = {}) => ({ type: 'user', timestamp: ts, isSidechain: false, ...extra });
 
 test('dedupe: none, exactly as extracted (two records of one message.id both count)', () => {
   const root = tree({ 'p/s1.jsonl': [user('2026-10-10T15:00:00Z'), asst('2026-10-10T15:00:01Z', 'msg_1', 100), asst('2026-10-10T15:00:02Z', 'msg_1', 100)] });
@@ -139,16 +131,16 @@ test('anti-vacuity: an empty projects directory throws', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-'));
   assert.throws(() => collect(root, { exclude: [], cachePath: null, noCache: true, asOf: null }), /0 main session files/);
 });
-test('fail closed: an invalid payload is never written and the previous file is untouched', () => {
+test('fail closed: the writer refuses an invalid payload and the previous file is untouched', () => {
   const root = tree({ 'p/s1.jsonl': [user('2026-10-10T15:00:00Z')] });
-  const { out } = live(['--projects', root, '--now', '2026-10-10T18:00:00Z']);
+  const { out, payload } = live(['--projects', root, '--now', '2026-10-10T18:00:00Z']);
   const before = fs.readFileSync(out, 'utf8');
-  const opts = parseArgs(['--source', 'live', '--no-cache', '--projects', root, '--now', '2026-10-10T18:00:00Z', '--activity-out', out]);
-  const { walk } = collect(root, { ...opts, cachePath: null });
-  const bad = buildActivity({ walk, projectsDir: root, nowMs: opts.now, mode: 'live', label: 'snapshot', desktopSeed: 'none' });
+  const bad = structuredClone(payload);
   bad.terminal.ranges.all.sessions = { value: 0, provenance: 'unknown' };
-  assert.ok(validate(SCHEMA, bad).length > 0, 'a fake zero tagged unknown must fail validation');
+  // the payload goes through the real writer, the one runLive and runArchive call
+  assert.throws(() => writeActivity(bad, out), /activity\.v1 validation failed/);
   assert.equal(fs.readFileSync(out, 'utf8'), before);
+  assert.deepEqual(fs.readdirSync(path.dirname(out)), ['activity.json'], 'no temp file left behind');
 });
 
 // ─── streaks, windows, heatmaps ─────────────────────────────────────────────
@@ -211,9 +203,8 @@ test('schema: the fixture validates', () => {
   const fx = JSON.parse(fs.readFileSync(path.join(HERE, 'reference', 'activity.fixture.json'), 'utf8'));
   assert.deepEqual(validate(SCHEMA, fx), []);
 });
-test('schema: out/activity.json validates', () => {
+test('schema: out/activity.json validates', { skip: skipUnless(path.join(HERE, 'out', 'activity.json'), 'run `npm run extract` or open a session with the mod') }, () => {
   const p = path.join(HERE, 'out', 'activity.json');
-  assert.ok(fs.existsSync(p), 'out/activity.json missing: run `npm run extract` first');
   assert.deepEqual(validate(SCHEMA, JSON.parse(fs.readFileSync(p, 'utf8'))), []);
 });
 test('schema: the validator rejects a fake zero, a bad level and an extra key', () => {
@@ -230,4 +221,85 @@ test('cost: an assumed rate turns cost into a range', () => {
   assert.equal(c.high.value, 2);
   assert.equal(c.high.provenance, 'estimated');
   assert.deepEqual(c.assumed_models, ['claude-not-in-pricing']);
+});
+
+// ─── concurrency: several sessions refresh the same out/ at once ────────────
+
+const EXTRACT = path.join(HERE, 'extract.mjs');
+function child(args) {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [EXTRACT, '--source', 'live', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
+    p.on('close', (code) => resolve({ code, out, err }));
+  });
+}
+const waitFor = async (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('concurrency: 5 refreshes at once leave one valid payload, byte-identical to a single run', async () => {
+  const root = syntheticProjects();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'conc-'));
+  const args = (sub) => ['--projects', root, '--now', SYNTHETIC_NOW, '--activity-out', path.join(dir, sub, 'activity.json'), '--cache', path.join(dir, sub, 'cache.json')];
+  const single = await child(args('single'));
+  assert.equal(single.code, 0, single.err);
+  const runs = await Promise.all(Array.from({ length: 5 }, () => child(args('shared'))));
+  for (const r of runs) assert.equal(r.code, 0, r.err);
+  const bytes = fs.readFileSync(path.join(dir, 'shared', 'activity.json'), 'utf8');
+  assert.equal(bytes, fs.readFileSync(path.join(dir, 'single', 'activity.json'), 'utf8'));
+  assert.deepEqual(validate(SCHEMA, JSON.parse(bytes)), []);
+  // every run either scanned under the lock or joined one that did; nothing is left behind
+  for (const r of runs) assert.ok(/^live: \d+ files/m.test(r.out) || /^live: joined the refresh pid \d+/m.test(r.out), r.out);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'shared')).sort(), ['activity.json', 'cache.json']);
+});
+
+test('concurrency: while the lock is held no refresh scans; when it lands, all of them reuse it', async () => {
+  const root = syntheticProjects();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'held-'));
+  const out = path.join(dir, 'activity.json');
+  const reference = live(['--projects', root, '--now', SYNTHETIC_NOW]).out;
+  const lock = acquireRefreshLock(out); // this test process is the live owner
+  assert.equal(lock.acquired, true);
+  const waiting = Array.from({ length: 5 }, () => child(['--projects', root, '--now', SYNTHETIC_NOW, '--activity-out', out, '--no-cache']));
+  await waitFor(1500);
+  assert.equal(fs.existsSync(out), false, 'a refresh wrote while another held the lock');
+  fs.copyFileSync(reference, out); // the owner's output lands, then the owner lets go
+  lock.release();
+  const runs = await Promise.all(waiting);
+  for (const r of runs) {
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, new RegExp(`^live: joined the refresh pid ${process.pid}`, 'm'), 'it scanned instead of reusing the owner\'s output');
+  }
+  assert.equal(fs.readFileSync(out, 'utf8'), fs.readFileSync(reference, 'utf8'));
+  assert.equal(fs.existsSync(`${out}.lock`), false);
+});
+
+test('concurrency: a lock left by a dead process is taken over; a live one times out and fails closed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-'));
+  const out = path.join(dir, 'activity.json');
+  fs.writeFileSync(out, 'previous');
+  // a pid that is not running (pids are below 2^22 on macOS and Linux)
+  fs.writeFileSync(`${out}.lock`, JSON.stringify({ pid: 4194303, started: Date.now() }));
+  const taken = acquireRefreshLock(out, { waitMs: 200 });
+  assert.equal(taken.acquired, true);
+  assert.equal(taken.isHeld(), true);
+  // now held by this live process: a second taker waits, then throws and leaves the output alone
+  assert.throws(() => acquireRefreshLock(out, { waitMs: 200 }), /still holds/);
+  assert.equal(fs.readFileSync(out, 'utf8'), 'previous');
+  taken.release();
+  assert.equal(fs.existsSync(`${out}.lock`), false);
+});
+
+test('entry: run through a symlinked path the extractor still runs and writes (no silent exit 0)', async () => {
+  const root = tree({ 'p/s1.jsonl': [user('2026-10-10T15:00:00Z')] });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'link-'));
+  const link = path.join(dir, 'extract.mjs');
+  fs.symlinkSync(EXTRACT, link);
+  const out = path.join(dir, 'out', 'activity.json');
+  const r = await new Promise((resolve) => {
+    const p = spawn(process.execPath, [link, '--source', 'live', '--projects', root, '--now', '2026-10-10T18:00:00Z', '--activity-out', out, '--no-cache'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let o = ''; p.stdout.on('data', (d) => { o += d; }); p.on('close', (code) => resolve({ code, o }));
+  });
+  assert.equal(r.code, 0);
+  assert.match(r.o, /^live: 1 files/m);
+  assert.deepEqual(validate(SCHEMA, JSON.parse(fs.readFileSync(out, 'utf8'))), []);
 });

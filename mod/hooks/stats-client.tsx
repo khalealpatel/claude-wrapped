@@ -1,6 +1,6 @@
 // stats-client.tsx - the terminal IDENTICAL tab's drawing surface. It draws the lines the
 // hooks module computed from activity.json (nothing is computed here) and forwards keys:
-// r, tab, up and down reach it once a click has given it the focus (ClientSurface.onKey).
+// r, tab, up, down and ctrl+s reach it once a click has given it the focus (ClientSurface.onKey).
 
 import type { ClientModule } from 'claude-code'
 import type { Line } from '../types'

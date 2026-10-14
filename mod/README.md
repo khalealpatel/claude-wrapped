@@ -35,10 +35,36 @@ Code sessions. To check it there, click **+** next to the prompt box, then **Plu
 | `/activity plus` | opens with the PLUS pane in front |
 | `/activity refresh` | re-runs the extractor now (it also runs at session start and every 60 s) |
 | `/activity band on` / `/activity band off` | the one-line band above the prompt (off by default, remembered) |
+| `/activity auto on` / `/activity auto off` | open the panel by itself at session start (on by default, remembered) |
+
+Each `/activity` starts on Overview and All time unless it names a range or tab.
 
 In a terminal, click inside the pane once to give it the keys; then `r` cycles All time, Last 7
-days and Last 30 days, Tab switches Overview and Models, and up/down scroll the model list, as in
-`/stats`. Esc returns the keys to the prompt.
+days and Last 30 days, Tab switches Overview and Models, up/down scroll the model list, and
+ctrl+s copies the screen as text, as in `/stats`. Esc returns the keys to the prompt.
+
+## Opening by itself
+
+With `auto` on (the default), the Activity pane opens once per session, with Activity PLUS as a
+second tab behind it, and never takes the keyboard from the prompt:
+
+- Desktop app: when the app attaches to the session. The app runs its Code sessions over the SDK
+  (no terminal), so this is the `session.attach` of the `desktop` surface, not `session.start`.
+- Terminal: only in the fullscreen layout, where the pane docks beside the transcript as a
+  sidebar. On the main screen (tmux by default, `CLAUDE_CODE_NO_FLICKER=0`) it would sit inline
+  over the prompt, so it stays closed; `/activity` still opens it. The engine also keeps an unasked
+  pane undrawn below 144 columns (110 once you have opened it yourself).
+- Never in `claude -p` or an SDK run with no surface attached, and never for a subagent (it runs
+  inside the session and starts nothing of its own).
+
+## Several sessions at once
+
+Every open session refreshes every 60 s. The extractor takes a lock beside its output
+(`out/activity.json.lock`, owner pid and start time): a refresh that finds it held waits for the
+owner and reuses what it wrote, so sessions that refresh together cost one scan. A lock whose
+process is gone, or older than 5 minutes, is taken over. Both files are written to a temp file and
+renamed into place. A refresh that fails, or cannot get the lock within 100 s, keeps the last good
+payload on screen, marked stale with the reason.
 
 ## Options (`/config`, or `pluginConfigs` in settings.json)
 
@@ -50,19 +76,23 @@ days and Last 30 days, Tab switches Overview and Models, and up/down scroll the 
 
 ## What is identical and what is not
 
-Identical, checked cell by cell in tmux against the built-in `/stats` at 80, 120 and 200 columns,
-dark and light, every tab and range (36 screens, 0 differences): the inner tab row, heatmap
-characters, colors and labels, every tile, number format, range line, Models chart, model blocks,
-scroll hint and footer.
+Identical, checked cell by cell (character and SGR style) in tmux against the built-in `/stats`
+from one frozen transcript copy: at 60, 80, 120 and 200 columns, dark, every tab and range
+(24 screens, 0 differences, 2026-10-14), and at 120 light (the audit's run): the inner tab row,
+heatmap characters, colors and labels, every tile, number format, range line, Models chart, model
+blocks, scroll hint and footer. Below 80 columns the tile and model columns narrow and cut with
+`…` exactly as `/stats` does (REFERENCE_SPEC T-g3, measured from 40 to 200 columns).
 
 Approved differences (reference/FEASIBILITY.md):
 
 - The pane's own frame replaces the Settings dialog, so the Status, Config and Usage tabs above
-  `/stats` are not drawn, and the pane body is 4 columns narrower than the terminal: a line longer
-  than that wraps 2 cells earlier than `/stats` would wrap it.
+  `/stats` are not drawn. Inline, the pane body and the `/stats` body are both the terminal width
+  minus 4, so lines wrap at the same cell; docked beside a fullscreen transcript the pane is
+  narrower than the terminal and long lines wrap earlier there.
 - The heatmap's level-0 dot is 256-color index 8, the same palette slot as `/stats`'s SGR 90.
 - The fun-fact line is picked from the same candidates, but not by the same random draw.
-- Keys reach the pane after one click; ctrl+s (copy as an image) is not available to plugins.
+- Keys reach the pane after one click; ctrl+s copies the screen as text (T-d12's content), since no
+  plugin API puts an image on the clipboard.
 - The loading spinner is a static glyph.
 - Desktop: the card is an SVG image in a pane (system font, native tooltips) with native buttons
   for the tab and range pills; it uses the dark palette measured from screenshots (light-mode
@@ -72,7 +102,19 @@ Approved differences (reference/FEASIBILITY.md):
 
 After any change to this folder:
 
-1. `cd ~/claude-wrapped && npm test` (extractor) and `claude plugin validate mod && tsc -p mod && claude plugin test mod`.
+1. `cd ~/claude-wrapped && npm test` (extractor) and
+   `claude plugin validate mod && node mod/scripts/typecheck.mjs && claude plugin test mod`.
+
+   Type checking needs the engine's types in `mod/.claude-plugin/types/`. The engine writes them
+   when an interactive session loads this folder; they are generated per build and ignored by git,
+   so a fresh clone has none. `node mod/scripts/typecheck.mjs` runs `tsc -p mod` when they are
+   there, and otherwise exits 1 saying so: open one session with the plugin loaded
+   (`claude --plugin-dir ~/claude-wrapped/mod`, or any session where the installed plugin is read
+   from this folder), quit it, and run it again. It never reports a pass it did not check.
+
+   `npm test` runs on a fresh clone too: the tests that need this machine's real data (the parity
+   snapshots, `out/`) are skipped with the missing path printed, and the same checks run on
+   synthetic transcripts built in a temp folder.
 2. `/reload-plugins` in each open session.
 
 After the desktop app updates Claude Code (its bundled build path changes on every update):

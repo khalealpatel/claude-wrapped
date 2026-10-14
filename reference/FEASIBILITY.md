@@ -58,14 +58,15 @@ covered by reuse.
 | T-c1 to T-c10 | Text `color` theme keys | IDENTICAL (pending) | the engine maps keys per theme, so light, dark, daltonized and ANSI themes follow automatically |
 | T-d1 to T-d10, T-d13 | Text | IDENTICAL | strings from the spec |
 | T-d11 (fun fact) | Text | NEAR | the built-in picks one candidate at random on every recompute; two renders of the built-in already differ (CAP a120d vs b120d). The mod draws a candidate from the same candidate list; the ANSI diff masks that one line and checks it is one of the candidates instead |
-| T-d12 (ctrl+s copy as a PNG image) | none | IMPOSSIBLE as an image; NEAR as text | no plugin API writes an image to the clipboard; the mod can offer the same text |
+| T-d12 (ctrl+s copy as a PNG image) | Client key + `$.ui.copy` | IMPOSSIBLE as an image; NEAR as text (built) | no plugin API writes an image to the clipboard; ctrl+s copies T-d12's content as text through `$.ui.copy`, and the footer shows T-a10's `copying…` / `copied!` / `copy failed` for 2 s |
 | T-e1 to T-e7 | values from activity.json, formatted per spec | IDENTICAL | formatting functions are specified exactly (Intl compact for `Fs`) |
 | T-f1, T-f2, T-f4, T-f5, T-f7 | Client `onKey` | IDENTICAL for `r`, Tab, up, down; ctrl+s per T-d12 | up at the top: the built-in focuses the outer header; the mod has none, so up does nothing there (NEAR) |
 | T-f6 (outer tab switching) | none | NEAR | no outer Settings tabs (see T-a1 row) |
 | T-f8 (Esc closes) | Pane `closeOnEscape` | NEAR | Esc is engine-owned for panes; it closes the pane or returns focus to the prompt |
-| T-g1 to T-g3 | Client `surface.columns` / Pane `bodyColumns` | IDENTICAL inline at 62+ columns; NEAR when docked | the built-in sizes the heatmap from the terminal width; the mod uses the same formula on the terminal width when inline. Docked (fullscreen, 110+ columns) the pane body is narrower than 62 and the 28-cell columns truncate |
+| T-g1 to T-g3 | Client `surface.columns` / Pane `bodyColumns` | IDENTICAL inline at every width (T-g3's measured shrink rule); NEAR when docked | the built-in sizes the heatmap and both column pairs from the terminal width; the mod applies the same formulas to the terminal width when inline. Docked (fullscreen, 110+ columns) the pane body is narrower than the terminal, so the mod's columns follow the terminal width, not the dock's |
 | T-h1, T-h2 (spinner) | Text | NEAR | the engine's spinner component is not a plugin element; the mod draws the same text with a static or clock-driven glyph |
-| T-h3 to T-h6 | Text | IDENTICAL | |
+| T-h3, T-h4, T-h6 | Text | IDENTICAL | |
+| T-h5 (org policy denied) | none | IMPOSSIBLE in 2.1.295 | no plugin API reads the organization's policy limits (the types' only policy reads are `$.settings.read({ source: "policy" })`, managed settings, and MCP connect refusals), so the mod has no signal for when to draw it; and the reason string is not in this spec (BIN 207,606,583 was not re-read: the binary read was blocked in the Stage M session of 2026-10-14) |
 
 ## 5. Row map, DESKTOP
 

@@ -30,6 +30,7 @@
 //   node extract.mjs --source live --emit activity     (what the claude-activity mod runs)
 //   flags: --projects PATH  --now ISO  --as-of ISO  --exclude-session ID (repeatable)
 //          --activity-out FILE  --cache FILE  --no-cache  --full-rebuild  --verify-cache
+//          --out-dir DIR (archive: where wrapped.json, public.json and activity.json go; default out/)
 //          --desktop-seed auto|none
 
 // Every local date and hour below is America/Chicago, which is also how the engine and the
@@ -78,7 +79,7 @@ const BOOKS_DESKTOP = [['The Little Prince', 22000], ['Animal Farm', 39000], ['T
 
 export function parseArgs(argv) {
   const out = { archive: null, source: 'archive', projects: null, emit: new Set(), now: null, asOf: null, exclude: [],
-    activityOut: null, cache: null, noCache: false, fullRebuild: false, verifyCache: false, desktopSeed: 'auto' };
+    activityOut: null, outDir: null, cache: null, noCache: false, fullRebuild: false, verifyCache: false, desktopSeed: 'auto' };
   const need = (i) => { if (argv[i + 1] === undefined) throw new Error(`${argv[i]} needs a value`); return argv[i + 1]; };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -90,6 +91,7 @@ export function parseArgs(argv) {
     else if (a === '--as-of') { out.asOf = Date.parse(need(i++)); if (Number.isNaN(out.asOf)) throw new Error('--as-of is not a date'); }
     else if (a === '--exclude-session') out.exclude.push(need(i++));
     else if (a === '--activity-out') out.activityOut = need(i++);
+    else if (a === '--out-dir') out.outDir = need(i++);
     else if (a === '--cache') out.cache = need(i++);
     else if (a === '--no-cache') out.noCache = true;
     else if (a === '--full-rebuild') out.fullRebuild = true;
@@ -748,14 +750,63 @@ export function validate(schema, doc) {
   return errs;
 }
 
-function writeActivity(payload, outFile) {
+export function writeActivity(payload, outFile, lock = null) {
   const schema = JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf8'));
   const errs = validate(schema, payload);
   if (errs.length) throw new Error(`activity.v1 validation failed (${errs.length}); ${outFile} left untouched:\n  ${errs.slice(0, 10).join('\n  ')}`);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   const tmp = `${outFile}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, stableStringify(payload));
+  if (lock && !lock.isHeld()) { fs.rmSync(tmp, { force: true }); throw new Error(`refresh lock ${lock.path} was taken over mid-run; ${outFile} left untouched`); }
   fs.renameSync(tmp, outFile);
+}
+
+// ─── refresh lock (several sessions refresh the same out/ at once) ──────────
+// One live refresh per output file at a time. The lock is a file created with O_EXCL beside
+// the output, holding the owner's pid and start time. A run that finds it held waits for the
+// owner, then reuses what the owner wrote (single flight: N sessions refreshing together cost
+// one scan). A lock whose pid is gone, or older than LOCK_STALE_MS, is taken over. Both
+// writes (cache and activity.json) are already temp file plus rename in the same directory.
+
+const LOCK_STALE_MS = 300000; // a cold full scan takes well under this on this Mac
+const LOCK_WAIT_MS = 100000; // under the mod's 120 s process timeout
+const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+function readLock(file) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  try { const j = JSON.parse(text); if (Number.isInteger(j.pid) && typeof j.started === 'number') return j; } catch { /* half-written */ }
+  // created but not yet written (or garbage): no pid to check, so it is stale only by age
+  try { return { pid: 0, started: fs.statSync(file).mtimeMs }; } catch { return null; }
+}
+
+// Returns { acquired: true, isHeld, release } or { acquired: false, joined: holder } when another
+// run finished while we waited and left a fresh output. Throws when the wait runs out.
+export function acquireRefreshLock(outFile, { staleMs = LOCK_STALE_MS, waitMs = LOCK_WAIT_MS } = {}) {
+  const file = `${outFile}.lock`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const me = JSON.stringify({ pid: process.pid, started: Date.now() });
+  const deadline = Date.now() + waitMs;
+  let waitedOn = null;
+  const ownerWrote = () => waitedOn !== null && fs.existsSync(outFile) && fs.statSync(outFile).mtimeMs >= waitedOn.started;
+  for (;;) {
+    // the owner we waited on finished and wrote after it began: reuse that, scan nothing
+    if (ownerWrote() && readLock(file) === null) return { acquired: false, joined: waitedOn };
+    try {
+      fs.writeFileSync(file, me, { flag: 'wx' });
+      return { acquired: true, path: file, isHeld: () => { try { return fs.readFileSync(file, 'utf8') === me; } catch { return false; } }, release: () => { try { if (fs.readFileSync(file, 'utf8') === me) fs.rmSync(file); } catch { /* already gone */ } } };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    const holder = readLock(file);
+    if (holder === null) continue; // released between our create and our read: look again
+    const stale = (holder.pid > 0 && !pidAlive(holder.pid)) || Date.now() - holder.started > staleMs;
+    if (stale) { fs.rmSync(file, { force: true }); continue; }
+    waitedOn ??= holder;
+    if (Date.now() > deadline) throw new Error(`another refresh (pid ${holder.pid}) still holds ${file}; ${outFile} left as it was`);
+    sleepMs(50);
+  }
 }
 
 // ─── run ────────────────────────────────────────────────────────────────────
@@ -775,6 +826,16 @@ export function collect(root, opts) {
 }
 
 export function runLive(opts) {
+  const out = opts.activityOut ?? path.join(HERE, 'out', 'activity.json');
+  const lock = acquireRefreshLock(out);
+  if (!lock.acquired) {
+    console.log(`live: joined the refresh pid ${lock.joined.pid} ran; ${path.relative(process.cwd(), out) || out} is its output`);
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  }
+  try { return runLiveLocked(opts, out, lock); } finally { lock.release(); }
+}
+
+function runLiveLocked(opts, out, lock) {
   const root = opts.projects ?? DEFAULT_LIVE;
   const cachePath = opts.cache ?? path.join(HERE, 'out', 'activity-cache.json');
   const { walk, loaded } = collect(root, { ...opts, cachePath });
@@ -785,8 +846,7 @@ export function runLive(opts) {
     const again = buildActivity({ walk: fresh.walk, projectsDir: root, nowMs, mode: 'live', label: opts.projects ? 'snapshot' : 'live', desktopSeed: opts.desktopSeed });
     if (stableStringify(again) !== stableStringify(payload)) throw new Error('cache verification failed: cached output differs from a full rebuild');
   }
-  const out = opts.activityOut ?? path.join(HERE, 'out', 'activity.json');
-  writeActivity(payload, out);
+  writeActivity(payload, out, lock);
   const t = payload.terminal.ranges.all, d = payload.desktop.ranges.all;
   console.log(`live: ${payload.source.files_scanned} files (${loaded.parsed} parsed, ${loaded.reused} from cache), malformed lines ${payload.source.malformed_line_count}`);
   console.log(`terminal all: sessions ${t.sessions.value}, messages ${t.messages.value}, tokens ${t.tokens.total.value}; desktop all (since ${payload.desktop.window_from}): sessions ${d.sessions.value}, messages ${d.messages.value}, tokens ${d.total_tokens.value}`);
@@ -1051,7 +1111,7 @@ export function runArchive(opts) {
     per_project: pubProjectRows,
   };
 
-  const outDir = path.join(HERE, 'out');
+  const outDir = opts.outDir ?? path.join(HERE, 'out');
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'wrapped.json'), stableStringify(full));
   fs.writeFileSync(path.join(outDir, 'public.json'), stableStringify(pub));
@@ -1085,6 +1145,9 @@ export function main(argv = process.argv.slice(2)) {
   return opts.source === 'live' ? runLive(opts) : runArchive(opts);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Real paths on both sides: run through a symlink, a plain compare never matched, so the process
+// exited 0 having written nothing (a silent success the mod would have trusted).
+const isEntry = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+if (process.argv[1] && isEntry()) {
   try { main(); } catch (e) { console.error(`extract.mjs: ${e.message}`); process.exit(1); }
 }

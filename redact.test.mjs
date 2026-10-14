@@ -20,6 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { skipUnless, syntheticArchive } from './synthetic.test.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const schema = JSON.parse(fs.readFileSync(path.join(HERE, 'wrapped.schema.json'), 'utf8'));
@@ -83,26 +84,36 @@ test('the allowlist does NOT accept a plausible-but-unlisted string', () => {
 });
 
 // ─── the real assertion ─────────────────────────────────────────────────────
+// Run on this machine's out/public.json (skipped, with the reason, on a clone without it) and,
+// always, on public.json from an archive run over the synthetic tree, so a fresh clone still
+// proves the walker against a real extractor output.
 
-test('out/public.json contains ONLY allowlisted strings', () => {
-  const p = path.join(HERE, 'out', 'public.json');
-  assert.ok(fs.existsSync(p), 'out/public.json missing: run `npm run extract` first');
-  const payload = JSON.parse(fs.readFileSync(p, 'utf8'));
-  const r = walk(payload);
+const SOURCES = [
+  { name: 'out/public.json', path: () => path.join(HERE, 'out', 'public.json'), skip: skipUnless(path.join(HERE, 'out', 'public.json'), 'run `npm run extract` against the archive') },
+  { name: 'synthetic archive public.json', path: () => syntheticArchive().publicPath, skip: false },
+];
 
-  // ANTI-VACUITY, both axes: nodes AND strings must be non-zero.
-  assert.ok(r.visited > 0, 'walk visited 0 nodes: refusing to report clean');
-  assert.ok(r.strings > 0, 'walk found 0 strings: the allowlist was never exercised');
+for (const src of SOURCES) {
+  test(`${src.name} contains ONLY allowlisted strings`, { skip: src.skip }, () => {
+    const p = src.path();
+    assert.ok(fs.existsSync(p), `${p} missing`);
+    const payload = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const r = walk(payload);
 
-  const detail = r.violations.map((v) => `${v.path} = ${JSON.stringify(v.value)}`).join('\n  - ');
-  assert.equal(r.violations.length, 0, r.violations.length ? `redaction failures:\n  - ${detail}` : '');
-  console.log(`    redact: ${r.visited} nodes, ${r.strings} strings, 0 violations`);
-});
+    // ANTI-VACUITY, both axes: nodes AND strings must be non-zero.
+    assert.ok(r.visited > 0, 'walk visited 0 nodes: refusing to report clean');
+    assert.ok(r.strings > 0, 'walk found 0 strings: the allowlist was never exercised');
 
-test('out/public.json leaks no known secret prefix anywhere in its raw bytes', () => {
-  const raw = fs.readFileSync(path.join(HERE, 'out', 'public.json'), 'utf8');
-  assert.ok(raw.length > 0, 'empty file cannot be proven clean');
-  for (const needle of ['sk-ant-', '/Users/', 'khaleal', 'suzy-ai-engine', 'AC']) {
-    assert.ok(!raw.includes(needle), `raw byte scan found forbidden substring: ${needle}`);
-  }
-});
+    const detail = r.violations.map((v) => `${v.path} = ${JSON.stringify(v.value)}`).join('\n  - ');
+    assert.equal(r.violations.length, 0, r.violations.length ? `redaction failures:\n  - ${detail}` : '');
+    console.log(`    redact (${src.name}): ${r.visited} nodes, ${r.strings} strings, 0 violations`);
+  });
+
+  test(`${src.name} leaks no known secret prefix anywhere in its raw bytes`, { skip: src.skip }, () => {
+    const raw = fs.readFileSync(src.path(), 'utf8');
+    assert.ok(raw.length > 0, 'empty file cannot be proven clean');
+    for (const needle of ['sk-ant-', '/Users/', 'khaleal', 'suzy-ai-engine', 'AC']) {
+      assert.ok(!raw.includes(needle), `raw byte scan found forbidden substring: ${needle}`);
+    }
+  });
+}

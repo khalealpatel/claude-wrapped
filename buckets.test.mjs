@@ -18,59 +18,63 @@ import path from 'node:path';
 import { localKey, globalTimeline } from './extract.mjs';
 // Stage D's activity.v1 tests run in the same `npm test` invocation.
 import './activity.test.mjs';
+import { skipUnless, syntheticArchive } from './synthetic.test.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const PUB_PATH = path.join(HERE, 'out', 'public.json');
 const TOLERANCE_HOURS = 0.01;
 
-function load() {
-  assert.ok(fs.existsSync(PUB_PATH), 'out/public.json missing: run `npm run extract` first');
-  return JSON.parse(fs.readFileSync(PUB_PATH, 'utf8'));
-}
+// Each check runs on this machine's archive output (skipped, with the reason, on a clone
+// without it) and, always, on an archive run over the synthetic tree (synthetic.test.mjs).
+const SOURCES = [
+  { name: 'out/', pub: () => path.join(HERE, 'out', 'public.json'), full: () => path.join(HERE, 'out', 'wrapped.json'), skip: skipUnless(path.join(HERE, 'out', 'public.json'), 'run `npm run extract` against the archive') },
+  { name: 'synthetic archive', pub: () => syntheticArchive().publicPath, full: () => syntheticArchive().wrappedPath, skip: false },
+];
+const read = (p) => { assert.ok(fs.existsSync(p), `${p} missing: run \`npm run extract\` first`); return JSON.parse(fs.readFileSync(p, 'utf8')); };
 
 function sumActiveHours(rows) {
   return rows.reduce((acc, r) => acc + r.active_hours, 0);
 }
 
-test('per_day/per_hour/per_weekday are non-empty (anti-vacuity)', () => {
-  const pub = load();
-  assert.ok(pub.per_day.length > 0, 'per_day is empty: nothing to sum, this proves nothing');
-  assert.ok(pub.per_hour.length === 24, `per_hour must have exactly 24 rows, got ${pub.per_hour.length}`);
-  assert.ok(pub.per_weekday.length === 7, `per_weekday must have exactly 7 rows, got ${pub.per_weekday.length}`);
-});
+for (const src of SOURCES) {
+  test(`${src.name}: per_day/per_hour/per_weekday are non-empty (anti-vacuity)`, { skip: src.skip }, () => {
+    const pub = read(src.pub());
+    assert.ok(pub.per_day.length > 0, 'per_day is empty: nothing to sum, this proves nothing');
+    assert.ok(pub.per_hour.length === 24, `per_hour must have exactly 24 rows, got ${pub.per_hour.length}`);
+    assert.ok(pub.per_weekday.length === 7, `per_weekday must have exactly 7 rows, got ${pub.per_weekday.length}`);
+  });
 
-for (const bucket of ['per_day', 'per_hour', 'per_weekday']) {
-  test(`sum(${bucket}[].active_hours) equals global_timeline_hours within ${TOLERANCE_HOURS}h`, () => {
-    const pub = load();
-    const headline = pub.hours.global_timeline_hours.value;
-    const bucketSum = sumActiveHours(pub[bucket]);
-    const delta = Math.abs(bucketSum - headline);
+  for (const bucket of ['per_day', 'per_hour', 'per_weekday']) {
+    test(`${src.name}: sum(${bucket}[].active_hours) equals global_timeline_hours within ${TOLERANCE_HOURS}h`, { skip: src.skip }, () => {
+      const pub = read(src.pub());
+      const headline = pub.hours.global_timeline_hours.value;
+      const bucketSum = sumActiveHours(pub[bucket]);
+      const delta = Math.abs(bucketSum - headline);
+      assert.ok(headline > 0, 'a zero headline proves nothing');
+      assert.ok(
+        delta <= TOLERANCE_HOURS,
+        `sum(${bucket}) = ${bucketSum}h vs global_timeline_hours = ${headline}h, delta ${delta}h exceeds ${TOLERANCE_HOURS}h`,
+      );
+    });
+  }
+
+  test(`${src.name}: per_file_per_day is NOT expected to equal global_timeline_hours (documents the bug G1 fixed)`, { skip: src.skip }, () => {
+    // wrapped.json only, not public.json: this asserts against the FULL payload to
+    // prove the old per-file bucketing genuinely differs from the new headline,
+    // i.e. that G1 changed real behavior rather than relabeling the same numbers.
+    const full = read(src.full());
+    const headline = full.hours.global_timeline_hours.value;
+    const perFileSum = sumActiveHours(full.per_file_per_day);
+    // per-file summing double-counts concurrent lanes, so it should be >= the
+    // deduplicated global figure; equality would only happen with zero overlap
+    // across the whole input. Both inputs have overlapping lanes (the synthetic
+    // tree by construction, the archive per F1's concurrency_overlap_hours > 0).
     assert.ok(
-      delta <= TOLERANCE_HOURS,
-      `sum(${bucket}) = ${bucketSum}h vs global_timeline_hours = ${headline}h, delta ${delta}h exceeds ${TOLERANCE_HOURS}h`,
+      perFileSum > headline,
+      `expected per_file_per_day sum (${perFileSum}h) to exceed global_timeline_hours (${headline}h); ` +
+        'if they are equal, either the input has zero lane overlap or per_file_per_day silently started using global semantics',
     );
   });
 }
-
-test('per_file_per_day is NOT expected to equal global_timeline_hours (documents the bug G1 fixed)', () => {
-  // wrapped.json only, not public.json: this asserts against the FULL payload to
-  // prove the old per-file bucketing genuinely differs from the new headline,
-  // i.e. that G1 changed real behavior rather than relabeling the same numbers.
-  const fullPath = path.join(HERE, 'out', 'wrapped.json');
-  assert.ok(fs.existsSync(fullPath), 'out/wrapped.json missing: run `npm run extract` first');
-  const full = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
-  const headline = full.hours.global_timeline_hours.value;
-  const perFileSum = sumActiveHours(full.per_file_per_day);
-  // per-file summing double-counts concurrent lanes, so it should be >= the
-  // deduplicated global figure; equality would only happen with zero overlap
-  // across the whole archive, which this archive does not have (F1 measured
-  // concurrency_overlap_hours > 0).
-  assert.ok(
-    perFileSum > headline,
-    `expected per_file_per_day sum (${perFileSum}h) to exceed global_timeline_hours (${headline}h); ` +
-      'if they are equal, either the archive has zero lane overlap or per_file_per_day silently started using global semantics',
-  );
-});
 
 // ─── America/Chicago day boundaries and DST (Stage D) ───────────────────────
 

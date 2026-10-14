@@ -73,16 +73,24 @@ export type Activity = {
   }
 }
 
-// What the panel draws from: never a computed or defaulted number.
+// What the panel draws from: never a computed or defaulted number. A refresh that fails after a
+// good one keeps that payload, stale, with the failure as `note`; `error` is only for a session
+// that has never had a good payload.
 export type Load =
   | { status: 'loading' }
-  | { status: 'ok'; payload: Activity; fetchedAt: number; isStale: boolean }
+  | { status: 'ok'; payload: Activity; fetchedAt: number; isStale: boolean; note?: string }
   | { status: 'error'; message: string; lastGoodAt: string | null }
+
+// Auto-open at session start, once per session: `pending` until the terminal says whether it
+// docks panes, then `opened` or `skipped`.
+export type AutoOpen = 'idle' | 'pending' | 'opened' | 'skipped'
+// T-a10: what the footer says for 2 s after ctrl+s.
+export type CopyState = 'idle' | 'copying' | 'copied' | 'failed'
 
 export type View = { tab: Tab; range: Range; offset: number; deskTab: Tab; deskRange: Range; showAll: boolean; plusDay: string | null }
 
 declare module 'claude-code' {
   interface PluginState {
-    'activity-panel': { load: Load; view: View; band: boolean }
+    'activity-panel': { load: Load; view: View; band: boolean; auto: AutoOpen; copy: CopyState }
   }
 }

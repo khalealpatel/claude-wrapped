@@ -2,7 +2,7 @@
 // (desktop) out. No `$`, no clock, no I/O: every number comes from the payload, and every
 // character, color and string from reference/REFERENCE_SPEC.md (row ids cited inline).
 
-import type { Activity, Line, ModelRow, Range, Seg, TerminalRange } from '../types'
+import type { Activity, CopyState, Line, ModelRow, Range, Seg, TerminalRange } from '../types'
 
 // ─── shared ─────────────────────────────────────────────────────────────────
 
@@ -77,11 +77,42 @@ function truncate(line: Line, w: number): Line {
   return out
 }
 const pad = (line: Line, w: number): Line => { const n = width(line); return n < w ? [...line, seg(' '.repeat(w - n))] : line }
-// T-a8: two 28-cell columns 4 apart (Models: 36).
-function pair(a: Line | null, b: Line | null, col = 28): Line {
-  const left = a ? truncate(a, col) : []
+
+// T-g3, measured (tmux, 2.1.295, 40 to 200 columns): the stats body is the terminal width minus
+// 4 (2 cells in on each side). Two columns of `base` cells 4 apart keep `base` while they fit;
+// below that both shrink as flex items with equal bases do: the left gets ceil((body - 4) / 2),
+// the right the rest. Overview tiles (base 28) start shrinking below 64 columns, the Models
+// columns (base 36) below 80.
+export const bodyWidth = (columns: number): number => Math.max(1, columns - 4)
+export function columnWidths(columns: number, base: number): [number, number] {
+  const body = bodyWidth(columns)
+  if (2 * base + 4 <= body) return [base, base]
+  const left = Math.max(1, Math.ceil((body - 4) / 2))
+  return [left, Math.max(1, body - 4 - left)]
+}
+// T-a8: a row of two columns 4 apart, each cut with an ellipsis at its edge.
+function pair(a: Line | null, b: Line | null, cols: [number, number]): Line {
+  const left = a ? truncate(a, cols[0]) : []
   if (!b) return left
-  return [...pad(left, col), seg('    '), ...truncate(b, col)]
+  return [...pad(left, cols[0]), seg('    '), ...truncate(b, cols[1])]
+}
+// Word wrap at `w` cells, as the engine's text wrap does: breaks at spaces, a word longer than
+// the line is split; styles are kept per character.
+function wrap(line: Line, w: number): Line[] {
+  if (width(line) <= w) return [line]
+  const cells: Seg[] = line.flatMap(s => [...s.t].map(ch => ({ ...s, t: ch })))
+  const words: Seg[][] = []
+  let cur: Seg[] = []
+  for (const c of cells) { if (c.t === ' ') { if (cur.length) words.push(cur); words.push([c]); cur = [] } else cur.push(c) }
+  if (cur.length) words.push(cur)
+  const rows: Seg[][] = [[]]
+  for (const word of words) {
+    let row = rows[rows.length - 1]!
+    if (word.length === 1 && word[0]!.t === ' ') { if (row.length > 0 && row.length < w) row.push(word[0]!); continue }
+    if (row.length + word.length > w && row.length > 0) { while (row.length && row[row.length - 1]!.t === ' ') row.pop(); row = []; rows.push(row) }
+    for (const c of word) { if (row.length === w) { row = []; rows.push(row) } row.push(c) }
+  }
+  return rows.map(r => r.reduce<Line>((out, c) => { const last = out[out.length - 1]; if (last && last.c === c.c && last.b === c.b && last.d === c.d && last.bg === c.bg) last.t += c.t; else out.push({ ...c }); return out }, []))
 }
 
 export function tabsLine(tab: 'overview' | 'models'): Line {
@@ -148,16 +179,18 @@ export function overviewLines(a: Activity, range: Range, columns: number, pickFa
   const fav = r.favorite_model.value as string | null
   const favRow = r.models.find(m => m.model === fav)
   const total = v(r.tokens.total) as number
-  out.push(pair(fav ? [seg('Favorite model: '), seg(displayName(favRow, fav), { c: 'claude', b: true })] : null, [seg('Total tokens: '), seg(fs(total), { c: 'claude' })]))
+  const cols = columnWidths(columns, 28)
+  out.push(pair(fav ? [seg('Favorite model: '), seg(displayName(favRow, fav), { c: 'claude', b: true })] : null, [seg('Total tokens: '), seg(fs(total), { c: 'claude' })], cols))
   out.push([])
   const longest = v(r.longest_session_ms) as number | null
-  out.push(pair([seg('Sessions: '), seg(fs(v(r.sessions) as number), { c: 'claude' })], longest !== null ? [seg('Longest session: '), seg(duration(longest), { c: 'claude' })] : null))
+  out.push(pair([seg('Sessions: '), seg(fs(v(r.sessions) as number), { c: 'claude' })], longest !== null ? [seg('Longest session: '), seg(duration(longest), { c: 'claude' })] : null, cols))
   const ls = v(r.longest_streak) as number
-  out.push(pair([seg('Active days: '), seg(String(v(r.active_days)), { c: 'claude' }), seg(`/${v(r.days_denominator)}`, { c: 'subtle' })], [seg('Longest streak: '), seg(String(ls), { c: 'claude', b: true }), seg(` ${days(ls)}`)]))
+  out.push(pair([seg('Active days: '), seg(String(v(r.active_days)), { c: 'claude' }), seg(`/${v(r.days_denominator)}`, { c: 'subtle' })], [seg('Longest streak: '), seg(String(ls), { c: 'claude', b: true }), seg(` ${days(ls)}`)], cols))
   const peak = v(r.most_active_day) as string | null
   const cs = a.terminal.current_streak.value as number
-  out.push(pair(peak ? [seg('Most active day: '), seg(dayLabel(peak), { c: 'claude' })] : [], [seg('Current streak: '), seg(String(cs), { c: 'claude', b: true }), seg(` ${days(cs)}`)]))
-  if (total > 0) out.push([seg(`Input ${fs(v(r.tokens.input) as number)} · Output ${fs(v(r.tokens.output) as number)} · Cache read ${fs(v(r.tokens.cache_read) as number)} · Cache write ${fs(v(r.tokens.cache_write) as number)}`, { c: 'subtle' })])
+  out.push(pair(peak ? [seg('Most active day: '), seg(dayLabel(peak), { c: 'claude' })] : [], [seg('Current streak: '), seg(String(cs), { c: 'claude', b: true }), seg(` ${days(cs)}`)], cols))
+  // T-d2: one line, cut with an ellipsis at the body edge (measured below 70 columns)
+  if (total > 0) out.push(truncate([seg(`Input ${fs(v(r.tokens.input) as number)} · Output ${fs(v(r.tokens.output) as number)} · Cache read ${fs(v(r.tokens.cache_read) as number)} · Cache write ${fs(v(r.tokens.cache_write) as number)}`, { c: 'subtle' })], bodyWidth(columns)))
   const facts = r.fun_fact_candidates
   if (facts.length > 0) { const f = facts[pickFact(facts.length)]; if (f) out.push([], [seg(f.text, { c: 'suggestion' })]) }
   return out
@@ -240,9 +273,12 @@ export function chartLines(r: TerminalRange, columns: number): Line[] | null {
   return out
 }
 
-function modelBlock(m: ModelRow): Line[] {
+// T-a13 in a column `col` cells wide: the bullet holds 2 cells, the name and share wrap beside
+// it; the In and Cache lines are cut with an ellipsis (measured at 40 to 70 columns).
+function modelBlock(m: ModelRow, col: number): Line[] {
+  const head = wrap([seg(m.display_name ?? m.model, { b: true }), seg(' '), seg(`(${m.share_pct}%)`, { c: 'subtle' })], Math.max(1, col - 2))
   return [
-    [seg('● '), seg(m.display_name ?? m.model, { b: true }), seg(' '), seg(`(${m.share_pct}%)`, { c: 'subtle' })],
+    ...head.map((l, i) => [seg(i === 0 ? '● ' : '  '), ...l]),
     [seg(`  In: ${fs(m.input)} · Out: ${fs(m.output)}`, { c: 'subtle' })],
     [seg(`  Cache: ${fs(m.cache_read)} read · ${fs(m.cache_write)} write`, { c: 'subtle' })],
   ]
@@ -258,8 +294,9 @@ export function modelsLines(a: Activity, range: Range, columns: number, offset: 
   out.push(rangeLine(range), [])
   const shown = r.models.slice(offset, offset + 4)
   const half = Math.ceil(shown.length / 2)
-  const left = shown.slice(0, half).flatMap(modelBlock), right = shown.slice(half).flatMap(modelBlock)
-  for (let i = 0; i < left.length; i++) out.push(pair(left[i] ?? null, right[i] ?? null, 36))
+  const cols = columnWidths(columns, 36)
+  const left = shown.slice(0, half).flatMap(m => modelBlock(m, cols[0])), right = shown.slice(half).flatMap(m => modelBlock(m, cols[1]))
+  for (let i = 0; i < Math.max(left.length, right.length); i++) out.push(pair(left[i] ?? (right[i] ? [] : null), right[i] ?? null, cols))
   if (r.models.length > 4) {
     const up = offset > 0 ? '↑' : ' ', down = offset < r.models.length - 4 ? '↓' : ' '
     out.push([], [seg(`${up} ${down} ${offset + 1}-${Math.min(offset + 4, r.models.length)} of ${r.models.length} models (↑/↓ to scroll)`, { c: 'subtle' })])
@@ -267,13 +304,50 @@ export function modelsLines(a: Activity, range: Range, columns: number, offset: 
   return out
 }
 
-export const FOOTER: Line = [seg('  '), seg('↑ tabs · r to cycle dates · ctrl+s to copy', { d: true })] // T-a10
+// T-a10: the footer, and for 2 s after ctrl+s what the copy did.
+const COPY_NOTE: Record<CopyState, string> = { idle: '', copying: ' · copying…', copied: ' · copied!', failed: ' · copy failed' }
+export const footer = (copy: CopyState = 'idle'): Line => [seg('  '), seg(`↑ tabs · r to cycle dates · ctrl+s to copy${COPY_NOTE[copy]}`, { d: true })]
+export const FOOTER: Line = footer()
 
 // The whole identical region, inner tab row to footer (T-a6, T-a11; blank rows as captured).
-export function terminalScreen(a: Activity, tab: 'overview' | 'models', range: Range, columns: number, offset: number, pickFact: (n: number) => number): Line[] {
+export function terminalScreen(a: Activity, tab: 'overview' | 'models', range: Range, columns: number, offset: number, pickFact: (n: number) => number, copy: CopyState = 'idle'): Line[] {
   if ((a.terminal.ranges.all.sessions.value as number) === 0) return [[], [seg('No stats available yet. Start using Claude Code!', { c: 'warning' })]] // T-h3
   const body = tab === 'overview' ? overviewLines(a, range, columns, pickFact) : modelsLines(a, range, columns, offset)
-  return [tabsLine(tab), [], [], ...body, [], FOOTER]
+  return [tabsLine(tab), [], [], ...body, [], footer(copy)]
+}
+
+// Rows the pane needs to show a screen whole at this width: each line takes as many rows as its
+// wrap at the body width does (the pane asks for at least the 30 of T-a6 / T-a11).
+export const rowsFor = (lines: Line[], columns: number): number => lines.reduce((n, l) => n + Math.max(1, Math.ceil(width(l) / bodyWidth(columns))), 0)
+
+// T-d12, as text (FEASIBILITY: the built-in copies a PNG; no plugin API writes an image, so the
+// same content goes to the clipboard as text). Overview: 56-column heatmap, the paired rows, the
+// breakdown and fun fact, the range line, `/stats` right-aligned at column 70; Models: the drawn
+// chart and model list, `/stats` at column 80. Every value comes from the payload.
+export function copyText(a: Activity, tab: 'overview' | 'models', range: Range, offset: number, pickFact: (n: number) => number): string {
+  const r = a.terminal.ranges[range]
+  const plain = (ls: Line[]) => ls.map(lineText)
+  const right = (w: number) => ' '.repeat(Math.max(0, w - '/stats'.length)) + '/stats'
+  if (tab === 'models') return [...plain(modelsLines(a, range, 84, offset)), '', right(80)].join('\n')
+  const v = (x: { value: unknown }) => x.value
+  const row = (l: string, rr: string) => l.padEnd(34) + rr
+  const longest = v(r.longest_session_ms) as number | null
+  const peak = v(r.peak_hour) as number | null
+  const fav = r.favorite_model.value as string | null
+  const cs = a.terminal.current_streak.value as number, ls = v(r.longest_streak) as number
+  const lines = [
+    ...plain(heatmapLines(a, 60)), '',
+    row(`Favorite model: ${fav ? displayName(r.models.find(m => m.model === fav), fav) : 'N/A'}`, `Total tokens: ${fs(v(r.tokens.total) as number)}`),
+    row(`Sessions: ${fs(v(r.sessions) as number)}`, `Longest session: ${longest !== null ? duration(longest) : 'N/A'}`),
+    row(`Current streak: ${cs} ${days(cs)}`, `Longest streak: ${ls} ${days(ls)}`),
+    row(`Active days: ${v(r.active_days)}/${v(r.days_denominator)}`, `Peak hour: ${peak !== null ? `${peak}:00-${peak + 1}:00` : 'N/A'}`),
+  ]
+  if ((v(r.tokens.total) as number) > 0) lines.push(`Input ${fs(v(r.tokens.input) as number)} · Output ${fs(v(r.tokens.output) as number)} · Cache read ${fs(v(r.tokens.cache_read) as number)} · Cache write ${fs(v(r.tokens.cache_write) as number)}`)
+  const facts = r.fun_fact_candidates
+  const f = facts.length > 0 ? facts[pickFact(facts.length)] : undefined
+  if (f) lines.push('', f.text)
+  lines.push('', range === 'all' ? `Stats from the last ${v(r.days_denominator)} days` : `Stats from the last ${range === '7d' ? 7 : 30} days`, right(70))
+  return lines.join('\n')
 }
 export const errorScreen = (message: string): Line[] => [[], [seg(`Failed to load stats: ${message}`, { c: 'error' })]] // T-h4
 export const loadingScreen: Line[] = [[], [seg('·', { c: 'claude' }), seg(' Loading your Claude Code stats…')]] // T-h1 (static glyph: NEAR)
@@ -286,7 +360,9 @@ export function bandLine(a: Activity, columns: number): Line {
   const cs = a.terminal.current_streak.value as number
   const today = a.plus.per_day.find(d => d.date === a.today.local_date)
   const line: Line = [...strip, seg('  Current streak: '), seg(String(cs), { c: 'claude', b: true }), seg(` ${days(cs)}`)]
-  if (columns >= 40) line.push(seg('  Today: '), seg(fs(today?.tokens ?? 0), { c: 'claude' }), seg(' tokens'))
+  // per_day lists only days with records, so a missing today is drawn as the contract's unknown,
+  // never as a number the mod made up (activity.v1: unknown is the string UNKNOWN, never 0).
+  if (columns >= 40) line.push(seg('  Today: '), ...(today ? [seg(fs(today.tokens), { c: 'claude' }), seg(' tokens')] : [seg('UNKNOWN', { c: 'subtle' })]))
   if (columns >= 72) line.push(seg('  All time: '), seg(fs(a.terminal.ranges.all.tokens.total.value as number), { c: 'claude' }))
   return line
 }
@@ -328,6 +404,7 @@ export function desktopOverviewSvg(a: Activity, range: Range, pickBook: (n: numb
   })
   y += 2 * th + gap + 4
   const cells = d.heatmap.days, cw = (inner - 25 * 3) / 26
+  body += `<g role="img" aria-label="Daily activity heatmap">` // D-d8
   cells.forEach((c, i) => {
     const col = Math.floor(i / 7), row = i % 7
     if (c.future) return
@@ -335,6 +412,7 @@ export function desktopOverviewSvg(a: Activity, range: Range, pickBook: (n: numb
     // tooltip text is D-b6, VERBATIM (em dash)
     body += `<rect x="${(PAD + col * (cw + 3)).toFixed(2)}" y="${(y + row * (cw + 3)).toFixed(2)}" width="${cw.toFixed(2)}" height="${cw.toFixed(2)}" rx="2" fill="${fill}"><title>${esc(`${dayLabel(c.date)} — ${grouped.format(c.count)}`)}</title></rect>` // D-b6 VERBATIM
   })
+  body += '</g>'
   y += 7 * cw + 6 * 3
   const books = r.books_candidates
   if (books.length > 0) {
@@ -346,6 +424,31 @@ export function desktopOverviewSvg(a: Activity, range: Range, pickBook: (n: numb
   if (source.length > SVG_MAX) source = source.replace(/<title>[^<]*<\/title>/g, '')
   if (source.length > SVG_MAX) source = tooLarge(height)
   return { source, height }
+}
+
+// The overview card is an image, so its alt carries what the built-in's DOM exposes: the six
+// tiles' labels and values, then the heatmap's accessible label (D-d8).
+export function desktopOverviewAlt(a: Activity, range: Range): string {
+  const d = a.desktop, r = d.ranges[range]
+  const fav = r.favorite_model.value as string | null
+  return [
+    `Sessions ${grouped.format(r.sessions.value as number)}`, `Messages ${grouped.format(r.messages.value as number)}`,
+    `Total tokens ${nf(r.total_tokens.value as number)}`, `Active days ${r.active_days.value}`,
+    `Peak hour ${hourLabel(d.peak_hour.value as number | null)}`, `Favorite model ${fav ? displayName(r.models.find(m => m.model === fav), fav) : '—'}`, // D-d3 VERBATIM
+  ].join(', ') + '. Daily activity heatmap'
+}
+
+// D-h1: the loading card: 6 skeleton tiles 44 px tall, a 120 px block, a 12 x 240 px line.
+export function desktopSkeletonSvg(): { source: string; height: number } {
+  const inner = W - 2 * PAD, gap = 4, tw = (inner - 2 * gap) / 3, th = 44
+  let body = '', y = 8
+  for (let i = 0; i < 6; i++) body += `<rect x="${(PAD + (i % 3) * (tw + gap)).toFixed(2)}" y="${y + Math.floor(i / 3) * (th + gap)}" width="${tw.toFixed(2)}" height="${th}" rx="5" fill="${DK.tile}"/>`
+  y += 2 * th + gap + 4
+  body += `<rect x="${PAD}" y="${y}" width="${inner}" height="120" rx="5" fill="${DK.tile}"/>`
+  y += 120 + 8
+  body += `<rect x="${PAD}" y="${y}" width="240" height="12" rx="3" fill="${DK.tile}"/>`
+  const height = y + 12 + PAD
+  return { source: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${height}" viewBox="0 0 ${W} ${height}"><rect width="${W}" height="${height}" rx="8" fill="${DK.card}"/>${body}</svg>`, height }
 }
 
 function ticks(max: number): number[] {
