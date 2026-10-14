@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "currency": "usd",
   "unit": "per_million_tokens",
   "multipliers": {
@@ -7,11 +7,11 @@
     "cache_write_5m_x_input": 1.25,
     "cache_write_1h_x_input": 2
   },
-  "verification_note": "source=verified means the rate was checked against Anthropic's official model pricing table on the date in verified_source/verified_date below, and every model's four rates (input, output, cache_read, cache_write) satisfy the multipliers block exactly (cache_read = 0.1x input, cache_write = 1.25x input for the 5-minute tier this extractor bills, cache_write_1h_x_input = 2x input for the unused 1-hour tier). source=assumed means the rate was substituted from a different model tier, or the model itself is not a real, identifiable model (the 'unknown' bucket), so there is nothing on an official page to check it against. Any cost figure touching an assumed rate is tagged provenance=estimated and rendered as a range in public.json.",
+  "verification_note": "source=verified means every rate on the row was read off Anthropic's official model pricing table at verified_url on verified_date. The multipliers block is the page's DEFAULT ratio; it is not a rule every row satisfies: as of 2026-10-14 the page prices cache hits at 0.025x input for Claude Fable 5.1 and 0.05x input for Claude Opus 5.5 and Claude Sonnet 5.5 (footnotes 1 and 2), so each row carries its own cache_read. cache_write is the 5-minute cache-write rate; cache_write_1h the 1-hour rate. The extractor bills a record's cache_creation.ephemeral_1h_input_tokens at cache_write_1h when the record carries that breakdown, and the rest of cache_creation_input_tokens at cache_write. source=assumed means the rate was substituted from another model or the model is not identifiable (the 'unknown' bucket): a cost touching it is provenance=estimated and only enters the high end of the range. A row with tiers has verified rates but an assumed tier choice (the page does not say whether cached tokens count toward the 100,000-token prompt threshold): its cost enters the range at the low tier for the low end and the high tier for the high end.",
   "verified_source": {
     "url": "https://platform.claude.com/docs/en/about-claude/pricing",
-    "fetched_date": "2026-08-25",
-    "note": "www.anthropic.com/pricing 301-redirects to claude.com/pricing, which does not itself carry the API rate table (consumer/team plans only); the model pricing table with per-model input/output/cache rates lives at this platform.claude.com docs URL, which claude.com/pricing links to under 'Pricing > API'. This run fetched that URL directly via WebFetch. IMPORTANT FINDING: the previous claude-opus-5 and claude-sonnet-5 rows in this file, both marked source=verified before this pass, did NOT match the live page. claude-opus-5 carried the retired Claude Opus 4 / 4.1 rate (15/75/1.5/18.75) instead of Opus 5's actual, lower rate (5/25/0.5/6.25). claude-sonnet-5 carried the Sonnet 4.5/4.6 rate (3/15/0.3/3.75) instead of Sonnet 5's actual rate (2/10/0.2/2.5) — the page's own note explains why: Sonnet 5 launched at introductory pricing of $2/$10 through 2026-08-31, and the scheduled increase to $3/$15 on 2026-09-01 was cancelled, so $2/$10 is now the permanent standard price, not a temporary discount that expired. A prior 'verified' tag was evidently stamped without a live check; this pass corrects both and attaches a URL and date so the claim is falsifiable next time."
+    "fetched_date": "2026-10-14",
+    "note": "Re-fetched 2026-10-14 via WebFetch. Every previously verified row still matches the page (Fable 5 10/50, cache hit 1; Opus 4.6, 4.8, 5 at 5/25, cache hit 0.5; Sonnet 5 at 2/10, cache hit 0.2, with the page's footnote 3 confirming $2/$10 is the standard price). Five rows added this pass for models present in the transcripts: claude-fable-5-1, claude-opus-5-5, claude-sonnet-5-5, claude-haiku-4-5-20251001, claude-haiku-5-5. History: on 2026-08-25 the claude-opus-5 and claude-sonnet-5 rows were found carrying retired-model rates under a verified tag and were corrected."
   },
   "models": {
     "<synthetic>": {
@@ -19,67 +19,139 @@
       "output": 0,
       "cache_read": 0,
       "cache_write": 0,
+      "cache_write_1h": 0,
       "source": "verified",
       "assumption": null,
-      "note": "Claude Code's label for locally-generated assistant records (interrupt notices, error stubs). Never dispatched to the API. Zero rate is verifiable from the archive itself: this label carries 0 tokens across all 15 files it appears in."
+      "note": "Claude Code's label for locally generated assistant records (interrupt notices, error stubs). Never dispatched to the API; both /stats renderers skip it, so the extractor never bills it."
     },
     "claude-fable-5": {
       "input": 10,
       "output": 50,
       "cache_read": 1,
       "cache_write": 12.5,
+      "cache_write_1h": 20,
       "source": "verified",
       "assumption": null,
       "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "verified_date": "2026-08-25"
+      "verified_date": "2026-10-14"
+    },
+    "claude-fable-5-1": {
+      "input": 10,
+      "output": 50,
+      "cache_read": 0.25,
+      "cache_write": 12.5,
+      "cache_write_1h": 20,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-10-14"
     },
     "claude-opus-4-6": {
       "input": 5,
       "output": 25,
       "cache_read": 0.5,
       "cache_write": 6.25,
+      "cache_write_1h": 10,
       "source": "verified",
       "assumption": null,
       "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "verified_date": "2026-08-25"
+      "verified_date": "2026-10-14"
     },
     "claude-opus-4-8": {
       "input": 5,
       "output": 25,
       "cache_read": 0.5,
       "cache_write": 6.25,
+      "cache_write_1h": 10,
       "source": "verified",
       "assumption": null,
       "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "verified_date": "2026-08-25"
+      "verified_date": "2026-10-14"
     },
     "claude-opus-5": {
       "input": 5,
       "output": 25,
       "cache_read": 0.5,
       "cache_write": 6.25,
+      "cache_write_1h": 10,
       "source": "verified",
       "assumption": null,
       "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "verified_date": "2026-08-25"
+      "verified_date": "2026-10-14"
+    },
+    "claude-opus-5-5": {
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.2,
+      "cache_write": 5,
+      "cache_write_1h": 8,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-10-14"
     },
     "claude-sonnet-5": {
       "input": 2,
       "output": 10,
       "cache_read": 0.2,
       "cache_write": 2.5,
+      "cache_write_1h": 4,
       "source": "verified",
       "assumption": null,
       "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "verified_date": "2026-08-25"
+      "verified_date": "2026-10-14"
+    },
+    "claude-sonnet-5-5": {
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "cache_write_1h": 4,
+      "source": "verified",
+      "assumption": null,
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-10-14"
+    },
+    "claude-haiku-4-5-20251001": {
+      "input": 1,
+      "output": 5,
+      "cache_read": 0.1,
+      "cache_write": 1.25,
+      "cache_write_1h": 2,
+      "source": "verified",
+      "assumption": null,
+      "note": "The page lists this model as Claude Haiku 4.5; the dated id is the one the transcripts carry, and both /stats renderers display it as Haiku 4.5.",
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-10-14"
+    },
+    "claude-haiku-5-5": {
+      "input": 0.1,
+      "output": 0.5,
+      "cache_read": 0.01,
+      "cache_write": 0.125,
+      "cache_write_1h": 0.2,
+      "tiers": {
+        "over_100k_prompt_tokens": {
+          "input": 0.5,
+          "output": 2.5,
+          "cache_read": 0.05,
+          "cache_write": 0.625,
+          "cache_write_1h": 1
+        }
+      },
+      "source": "verified",
+      "assumption": "tier choice: the page prices prompts up to 100,000 tokens and over 100,000 tokens differently and does not say whether cached tokens count toward the threshold; cost is a range from the low tier to the high tier",
+      "verified_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verified_date": "2026-10-14"
     },
     "unknown": {
       "input": 2,
       "output": 10,
       "cache_read": 0.2,
       "cache_write": 2.5,
+      "cache_write_1h": 4,
       "source": "assumed",
-      "assumption": "model field absent from record; substituted claude-sonnet-5's verified rate. Stays assumed even though the substituted number is now itself verified: 'unknown' is not an identifiable model, so there is nothing on an official page to check the substitution itself against."
+      "assumption": "model field absent from record, or a model id with no row in this file; substituted claude-sonnet-5's verified rate. Stays assumed: there is nothing on an official page to check the substitution against."
     }
   }
 }
