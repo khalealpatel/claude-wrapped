@@ -1,0 +1,798 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-02-11T20:15:00Z",
+  "timezone": "America/Chicago",
+  "source": {
+    "mode": "live",
+    "projects_label": "snapshot",
+    "files_scanned": 9,
+    "malformed_line_count": 0,
+    "tail_read_files": 0
+  },
+  "today": {
+    "utc_date": "2026-02-11",
+    "local_date": "2026-02-11"
+  },
+  "terminal": {
+    "definition": "claude-code-2.1.295",
+    "day_key": "utc",
+    "current_streak": {
+      "value": 2,
+      "provenance": "derived"
+    },
+    "ranges": {
+      "all": {
+        "from_key": null,
+        "sessions": {
+          "value": 6,
+          "provenance": "measured"
+        },
+        "messages": {
+          "value": 165,
+          "provenance": "measured"
+        },
+        "tokens": {
+          "total": {
+            "value": 3042100,
+            "provenance": "measured"
+          },
+          "input": {
+            "value": 2100,
+            "provenance": "measured"
+          },
+          "output": {
+            "value": 106000,
+            "provenance": "measured"
+          },
+          "cache_read": {
+            "value": 2820000,
+            "provenance": "measured"
+          },
+          "cache_write": {
+            "value": 114000,
+            "provenance": "measured"
+          }
+        },
+        "longest_session_ms": {
+          "value": 5025000,
+          "provenance": "measured"
+        },
+        "active_days": {
+          "value": 7,
+          "provenance": "measured"
+        },
+        "days_denominator": {
+          "value": 10,
+          "provenance": "derived"
+        },
+        "longest_streak": {
+          "value": 2,
+          "provenance": "derived"
+        },
+        "most_active_day": {
+          "value": "2026-02-09",
+          "provenance": "derived"
+        },
+        "peak_hour": {
+          "value": 14,
+          "provenance": "derived"
+        },
+        "favorite_model": {
+          "value": "claude-sonnet-5-5",
+          "provenance": "derived"
+        },
+        "models": [
+          {
+            "model": "claude-sonnet-5-5",
+            "display_name": "Sonnet 5.5",
+            "tokens": 2582200,
+            "input": 1200,
+            "output": 85000,
+            "cache_read": 2400000,
+            "cache_write": 96000,
+            "share_pct": "84.3"
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "display_name": "Haiku 5.5",
+            "tokens": 459900,
+            "input": 900,
+            "output": 21000,
+            "cache_read": 420000,
+            "cache_write": 18000,
+            "share_pct": "15.7"
+          }
+        ],
+        "daily_model_tokens": [
+          {
+            "date": "2026-02-09",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1500000,
+              "claude-haiku-5-5": 200000
+            }
+          },
+          {
+            "date": "2026-02-10",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1182200,
+              "claude-haiku-5-5": 259900
+            }
+          }
+        ],
+        "fun_fact_candidates": [
+          {
+            "kind": "tokens",
+            "subject": "The Little Prince",
+            "multiple": 4,
+            "text": "Your input and output are ~4x the tokens in The Little Prince"
+          }
+        ]
+      },
+      "7d": {
+        "from_key": "2026-02-05",
+        "sessions": {
+          "value": 5,
+          "provenance": "measured"
+        },
+        "messages": {
+          "value": 150,
+          "provenance": "measured"
+        },
+        "tokens": {
+          "total": {
+            "value": 3042100,
+            "provenance": "measured"
+          },
+          "input": {
+            "value": 2100,
+            "provenance": "measured"
+          },
+          "output": {
+            "value": 106000,
+            "provenance": "measured"
+          },
+          "cache_read": {
+            "value": 2820000,
+            "provenance": "measured"
+          },
+          "cache_write": {
+            "value": 114000,
+            "provenance": "measured"
+          }
+        },
+        "longest_session_ms": {
+          "value": 5025000,
+          "provenance": "measured"
+        },
+        "active_days": {
+          "value": 7,
+          "provenance": "measured"
+        },
+        "days_denominator": {
+          "value": 7,
+          "provenance": "derived"
+        },
+        "longest_streak": {
+          "value": 2,
+          "provenance": "derived"
+        },
+        "most_active_day": {
+          "value": "2026-02-09",
+          "provenance": "derived"
+        },
+        "peak_hour": {
+          "value": 14,
+          "provenance": "derived"
+        },
+        "favorite_model": {
+          "value": "claude-sonnet-5-5",
+          "provenance": "derived"
+        },
+        "models": [
+          {
+            "model": "claude-sonnet-5-5",
+            "display_name": "Sonnet 5.5",
+            "tokens": 2582200,
+            "input": 1200,
+            "output": 85000,
+            "cache_read": 2400000,
+            "cache_write": 96000,
+            "share_pct": "84.3"
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "display_name": "Haiku 5.5",
+            "tokens": 459900,
+            "input": 900,
+            "output": 21000,
+            "cache_read": 420000,
+            "cache_write": 18000,
+            "share_pct": "15.7"
+          }
+        ],
+        "daily_model_tokens": [
+          {
+            "date": "2026-02-09",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1500000,
+              "claude-haiku-5-5": 200000
+            }
+          },
+          {
+            "date": "2026-02-10",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1182200,
+              "claude-haiku-5-5": 259900
+            }
+          }
+        ],
+        "fun_fact_candidates": [
+          {
+            "kind": "tokens",
+            "subject": "The Little Prince",
+            "multiple": 4,
+            "text": "Your input and output are ~4x the tokens in The Little Prince"
+          }
+        ]
+      },
+      "30d": {
+        "from_key": "2026-01-13",
+        "sessions": {
+          "value": 6,
+          "provenance": "measured"
+        },
+        "messages": {
+          "value": 165,
+          "provenance": "measured"
+        },
+        "tokens": {
+          "total": {
+            "value": 3042100,
+            "provenance": "measured"
+          },
+          "input": {
+            "value": 2100,
+            "provenance": "measured"
+          },
+          "output": {
+            "value": 106000,
+            "provenance": "measured"
+          },
+          "cache_read": {
+            "value": 2820000,
+            "provenance": "measured"
+          },
+          "cache_write": {
+            "value": 114000,
+            "provenance": "measured"
+          }
+        },
+        "longest_session_ms": {
+          "value": 5025000,
+          "provenance": "measured"
+        },
+        "active_days": {
+          "value": 7,
+          "provenance": "measured"
+        },
+        "days_denominator": {
+          "value": 30,
+          "provenance": "derived"
+        },
+        "longest_streak": {
+          "value": 2,
+          "provenance": "derived"
+        },
+        "most_active_day": {
+          "value": "2026-02-09",
+          "provenance": "derived"
+        },
+        "peak_hour": {
+          "value": 14,
+          "provenance": "derived"
+        },
+        "favorite_model": {
+          "value": "claude-sonnet-5-5",
+          "provenance": "derived"
+        },
+        "models": [
+          {
+            "model": "claude-sonnet-5-5",
+            "display_name": "Sonnet 5.5",
+            "tokens": 2582200,
+            "input": 1200,
+            "output": 85000,
+            "cache_read": 2400000,
+            "cache_write": 96000,
+            "share_pct": "84.3"
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "display_name": "Haiku 5.5",
+            "tokens": 459900,
+            "input": 900,
+            "output": 21000,
+            "cache_read": 420000,
+            "cache_write": 18000,
+            "share_pct": "15.7"
+          }
+        ],
+        "daily_model_tokens": [
+          {
+            "date": "2026-02-09",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1500000,
+              "claude-haiku-5-5": 200000
+            }
+          },
+          {
+            "date": "2026-02-10",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1182200,
+              "claude-haiku-5-5": 259900
+            }
+          }
+        ],
+        "fun_fact_candidates": [
+          {
+            "kind": "tokens",
+            "subject": "The Little Prince",
+            "multiple": 4,
+            "text": "Your input and output are ~4x the tokens in The Little Prince"
+          }
+        ]
+      }
+    },
+    "heatmap": {
+      "weeks": 2,
+      "percentiles": {
+        "p25": 7,
+        "p50": 18,
+        "p75": 40
+      },
+      "days": [
+        {
+          "date": "2026-02-01",
+          "count": 0,
+          "level": 0,
+          "future": false
+        },
+        {
+          "date": "2026-02-02",
+          "count": 0,
+          "level": 0,
+          "future": false
+        },
+        {
+          "date": "2026-02-03",
+          "count": 12,
+          "level": 2,
+          "future": false
+        },
+        {
+          "date": "2026-02-04",
+          "count": 40,
+          "level": 4,
+          "future": false
+        },
+        {
+          "date": "2026-02-05",
+          "count": 0,
+          "level": 0,
+          "future": false
+        },
+        {
+          "date": "2026-02-06",
+          "count": 7,
+          "level": 2,
+          "future": false
+        },
+        {
+          "date": "2026-02-07",
+          "count": 0,
+          "level": 0,
+          "future": false
+        },
+        {
+          "date": "2026-02-08",
+          "count": 25,
+          "level": 3,
+          "future": false
+        },
+        {
+          "date": "2026-02-09",
+          "count": 60,
+          "level": 4,
+          "future": false
+        },
+        {
+          "date": "2026-02-10",
+          "count": 3,
+          "level": 1,
+          "future": false
+        },
+        {
+          "date": "2026-02-11",
+          "count": 18,
+          "level": 3,
+          "future": false
+        },
+        {
+          "date": "2026-02-12",
+          "count": 0,
+          "level": 0,
+          "future": true
+        },
+        {
+          "date": "2026-02-13",
+          "count": 0,
+          "level": 0,
+          "future": true
+        },
+        {
+          "date": "2026-02-14",
+          "count": 0,
+          "level": 0,
+          "future": true
+        }
+      ]
+    }
+  },
+  "desktop": {
+    "definition": "claude-desktop-2.37337.1+web-2026-10-13",
+    "day_key": "local",
+    "window_from": "2025-08-13",
+    "seeded_from_cache": false,
+    "peak_hour": {
+      "value": 14,
+      "provenance": "derived"
+    },
+    "streaks": {
+      "current": {
+        "value": 2,
+        "provenance": "derived"
+      },
+      "longest": {
+        "value": 2,
+        "provenance": "derived"
+      }
+    },
+    "ranges": {
+      "all": {
+        "from_key": null,
+        "sessions": {
+          "value": 6,
+          "provenance": "measured"
+        },
+        "messages": {
+          "value": 140,
+          "provenance": "measured"
+        },
+        "total_tokens": {
+          "value": 3042100,
+          "provenance": "measured"
+        },
+        "active_days": {
+          "value": 7,
+          "provenance": "measured"
+        },
+        "favorite_model": {
+          "value": "claude-sonnet-5-5",
+          "provenance": "derived"
+        },
+        "models": [
+          {
+            "model": "claude-sonnet-5-5",
+            "display_name": "Sonnet 5.5",
+            "tokens": 2582200,
+            "input": 1200,
+            "output": 85000,
+            "cache_read": 2400000,
+            "cache_write": 96000,
+            "share_pct": "84.3"
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "display_name": "Haiku 5.5",
+            "tokens": 459900,
+            "input": 900,
+            "output": 21000,
+            "cache_read": 420000,
+            "cache_write": 18000,
+            "share_pct": "15.7"
+          }
+        ],
+        "chart_days": [
+          {
+            "date": "2026-02-09",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1500000
+            }
+          }
+        ],
+        "books_candidates": [
+          {
+            "book": "The Hobbit",
+            "times": 26,
+            "text": "You’ve used ~26× more tokens than The Hobbit."
+          }
+        ]
+      },
+      "30d": {
+        "from_key": "2026-01-13",
+        "sessions": {
+          "value": 6,
+          "provenance": "measured"
+        },
+        "messages": {
+          "value": 140,
+          "provenance": "measured"
+        },
+        "total_tokens": {
+          "value": 3042100,
+          "provenance": "measured"
+        },
+        "active_days": {
+          "value": 7,
+          "provenance": "measured"
+        },
+        "favorite_model": {
+          "value": "claude-sonnet-5-5",
+          "provenance": "derived"
+        },
+        "models": [
+          {
+            "model": "claude-sonnet-5-5",
+            "display_name": "Sonnet 5.5",
+            "tokens": 2582200,
+            "input": 1200,
+            "output": 85000,
+            "cache_read": 2400000,
+            "cache_write": 96000,
+            "share_pct": "84.3"
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "display_name": "Haiku 5.5",
+            "tokens": 459900,
+            "input": 900,
+            "output": 21000,
+            "cache_read": 420000,
+            "cache_write": 18000,
+            "share_pct": "15.7"
+          }
+        ],
+        "chart_days": [
+          {
+            "date": "2026-02-09",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1500000
+            }
+          }
+        ],
+        "books_candidates": [
+          {
+            "book": "The Hobbit",
+            "times": 26,
+            "text": "You’ve used ~26× more tokens than The Hobbit."
+          }
+        ]
+      },
+      "7d": {
+        "from_key": "2026-02-05",
+        "sessions": {
+          "value": 5,
+          "provenance": "measured"
+        },
+        "messages": {
+          "value": 128,
+          "provenance": "measured"
+        },
+        "total_tokens": {
+          "value": 3042100,
+          "provenance": "measured"
+        },
+        "active_days": {
+          "value": 7,
+          "provenance": "measured"
+        },
+        "favorite_model": {
+          "value": "claude-sonnet-5-5",
+          "provenance": "derived"
+        },
+        "models": [
+          {
+            "model": "claude-sonnet-5-5",
+            "display_name": "Sonnet 5.5",
+            "tokens": 2582200,
+            "input": 1200,
+            "output": 85000,
+            "cache_read": 2400000,
+            "cache_write": 96000,
+            "share_pct": "84.3"
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "display_name": "Haiku 5.5",
+            "tokens": 459900,
+            "input": 900,
+            "output": 21000,
+            "cache_read": 420000,
+            "cache_write": 18000,
+            "share_pct": "15.7"
+          }
+        ],
+        "chart_days": [
+          {
+            "date": "2026-02-09",
+            "tokens_by_model": {
+              "claude-sonnet-5-5": 1500000
+            }
+          }
+        ],
+        "books_candidates": [
+          {
+            "book": "The Hobbit",
+            "times": 26,
+            "text": "You’ve used ~26× more tokens than The Hobbit."
+          }
+        ]
+      }
+    },
+    "heatmap": {
+      "days": [
+        {
+          "date": "2026-02-01",
+          "count": 0,
+          "lightness": null,
+          "future": false
+        },
+        {
+          "date": "2026-02-02",
+          "count": 0,
+          "lightness": null,
+          "future": false
+        },
+        {
+          "date": "2026-02-03",
+          "count": 12,
+          "lightness": 72,
+          "future": false
+        },
+        {
+          "date": "2026-02-04",
+          "count": 40,
+          "lightness": 56,
+          "future": false
+        },
+        {
+          "date": "2026-02-05",
+          "count": 0,
+          "lightness": null,
+          "future": false
+        },
+        {
+          "date": "2026-02-06",
+          "count": 7,
+          "lightness": 72,
+          "future": false
+        },
+        {
+          "date": "2026-02-07",
+          "count": 0,
+          "lightness": null,
+          "future": false
+        },
+        {
+          "date": "2026-02-08",
+          "count": 25,
+          "lightness": 64,
+          "future": false
+        },
+        {
+          "date": "2026-02-09",
+          "count": 60,
+          "lightness": 48,
+          "future": false
+        },
+        {
+          "date": "2026-02-10",
+          "count": 3,
+          "lightness": 72,
+          "future": false
+        },
+        {
+          "date": "2026-02-11",
+          "count": 18,
+          "lightness": 64,
+          "future": false
+        },
+        {
+          "date": "2026-02-12",
+          "count": 0,
+          "lightness": null,
+          "future": true
+        },
+        {
+          "date": "2026-02-13",
+          "count": 0,
+          "lightness": null,
+          "future": true
+        },
+        {
+          "date": "2026-02-14",
+          "count": 0,
+          "lightness": null,
+          "future": true
+        }
+      ]
+    }
+  },
+  "plus": {
+    "active_hours": {
+      "global_timeline_hours": {
+        "value": 6.42,
+        "provenance": "measured"
+      },
+      "threshold_minutes": 30
+    },
+    "concurrency": {
+      "peak_lanes": {
+        "value": 3,
+        "provenance": "measured"
+      },
+      "mean_lanes": {
+        "value": 1.31,
+        "provenance": "derived"
+      }
+    },
+    "cost_usd": {
+      "low": {
+        "value": 7.85,
+        "provenance": "estimated"
+      },
+      "high": {
+        "value": 8.4,
+        "provenance": "estimated"
+      },
+      "assumed_models": [
+        "claude-haiku-5-5"
+      ],
+      "pricing_source": "pricing.json"
+    },
+    "per_project": [
+      {
+        "project": "-Users-demo-demo-app",
+        "sessions": 4,
+        "active_hours": 4.9,
+        "tokens": 2600000,
+        "provenance": "measured"
+      },
+      {
+        "project": "-Users-demo-notes-site",
+        "sessions": 2,
+        "active_hours": 1.6,
+        "tokens": 442100,
+        "provenance": "measured"
+      }
+    ],
+    "per_day": [
+      {
+        "date": "2026-02-09",
+        "sessions": 3,
+        "messages": 60,
+        "tokens": 1700000,
+        "active_hours": 2.5,
+        "provenance": "measured"
+      },
+      {
+        "date": "2026-02-10",
+        "sessions": 1,
+        "messages": 3,
+        "tokens": 1442100,
+        "active_hours": 0.4,
+        "provenance": "measured"
+      }
+    ]
+  }
+}

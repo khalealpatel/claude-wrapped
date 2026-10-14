@@ -1,0 +1,331 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "claude-wrapped/activity.v1",
+  "title": "activity.v1",
+  "description": "Contract between extract.mjs (producer, Stage D) and the claude-activity mod (consumer, Stage M). Written to out/activity.json (gitignored, local only: project names allowed, never published). Every scalar metric is an envelope {value, provenance}. provenance: measured = counted from transcript records; derived = computed from measured figures by a rule stated in reference/DATA_SPEC.md; estimated = touches an assumption (cost with an assumed rate); unknown = could not be computed honestly, value is the string UNKNOWN, never 0. The mod draws only what is in this payload; it never re-buckets dates or recomputes metrics. Terminal block follows DATA_SPEC section 1 (UTC day keys), desktop block follows section 2 (local day keys, America/Chicago). Uses only the JSON Schema keywords type, properties, required, additionalProperties, items, enum, const, minimum, maximum, pattern, minItems, maxItems, anyOf, $ref, $defs.",
+  "x-producer-command": [
+    "/Users/khaleal/.nvm/versions/node/v24.13.1/bin/node",
+    "/Users/khaleal/claude-wrapped/extract.mjs",
+    "--source",
+    "live",
+    "--emit",
+    "activity"
+  ],
+  "x-producer-command-status": "flags --source and --emit do not exist yet; Stage D adds them. Live mode reads ~/.claude/projects (or --projects PATH for a frozen clone) and writes out/activity.json only after validating against this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "timezone", "source", "today", "terminal", "desktop", "plus"],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "generated_at": { "$ref": "#/$defs/isoUtc", "description": "live: wall clock when the scan finished; archive: newest mtime in the archive (determinism contract)" },
+    "timezone": { "const": "America/Chicago", "description": "zone for every local day key and local hour; terminal day keys are UTC by definition" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "projects_label", "files_scanned", "malformed_line_count", "tail_read_files"],
+      "properties": {
+        "mode": { "enum": ["live", "archive"] },
+        "projects_label": { "enum": ["live", "archive", "snapshot"], "description": "which tree was read; the path itself is never written" },
+        "files_scanned": { "type": "integer", "minimum": 1 },
+        "malformed_line_count": { "type": "integer", "minimum": 0, "description": "lines that failed JSON.parse; counted, never silently dropped" },
+        "tail_read_files": { "type": "integer", "minimum": 0, "description": "files over 104,857,600 bytes read tail-only per DATA_SPEC D-3" }
+      }
+    },
+    "today": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["utc_date", "local_date"],
+      "properties": {
+        "utc_date": { "$ref": "#/$defs/date" },
+        "local_date": { "$ref": "#/$defs/date" }
+      }
+    },
+    "terminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["definition", "day_key", "current_streak", "ranges", "heatmap"],
+      "properties": {
+        "definition": { "const": "claude-code-2.1.295" },
+        "day_key": { "const": "utc" },
+        "current_streak": { "$ref": "#/$defs/mInt", "description": "all-time current streak in days (D-9); drawn on every range" },
+        "ranges": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["all", "7d", "30d"],
+          "properties": {
+            "all": { "$ref": "#/$defs/terminalRange" },
+            "7d": { "$ref": "#/$defs/terminalRange" },
+            "30d": { "$ref": "#/$defs/terminalRange" }
+          }
+        },
+        "heatmap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["weeks", "percentiles", "days"],
+          "description": "REFERENCE_SPEC T-b: all-time messages per day. days holds weeks*7 cells, column-major from the Sunday of the oldest week to the Saturday of the current local week; the mod shows the last min(52, max(10, columns-4)) weeks",
+          "properties": {
+            "weeks": { "type": "integer", "minimum": 1, "maximum": 52 },
+            "percentiles": {
+              "anyOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["p25", "p50", "p75"],
+                  "properties": { "p25": { "type": "integer", "minimum": 1 }, "p50": { "type": "integer", "minimum": 1 }, "p75": { "type": "integer", "minimum": 1 } }
+                }
+              ]
+            },
+            "days": {
+              "type": "array",
+              "maxItems": 364,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["date", "count", "level", "future"],
+                "properties": {
+                  "date": { "$ref": "#/$defs/date", "description": "local calendar date of the cell" },
+                  "count": { "type": "integer", "minimum": 0, "description": "messageCount looked up by this local date in the UTC-keyed map (T-b6)" },
+                  "level": { "type": "integer", "minimum": 0, "maximum": 4 },
+                  "future": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "desktop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["definition", "day_key", "window_from", "seeded_from_cache", "peak_hour", "streaks", "ranges", "heatmap"],
+      "properties": {
+        "definition": { "const": "claude-desktop-2.37337.1+web-2026-10-13" },
+        "day_key": { "const": "local" },
+        "window_from": { "$ref": "#/$defs/date", "description": "DD-2: local date of now minus 182 days, or the day after the seeding cache's lastComputedDate" },
+        "seeded_from_cache": { "type": "boolean" },
+        "peak_hour": { "$ref": "#/$defs/mIntOrNull", "description": "local hour 0-23 with most session starts in the window (unranged on the card)" },
+        "streaks": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["current", "longest"],
+          "description": "computed by the desktop worker, not drawn by the 2026-10-13 card",
+          "properties": { "current": { "$ref": "#/$defs/mInt" }, "longest": { "$ref": "#/$defs/mInt" } }
+        },
+        "ranges": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["all", "30d", "7d"],
+          "properties": {
+            "all": { "$ref": "#/$defs/desktopRange" },
+            "30d": { "$ref": "#/$defs/desktopRange" },
+            "7d": { "$ref": "#/$defs/desktopRange" }
+          }
+        },
+        "heatmap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["days"],
+          "description": "REFERENCE_SPEC D-b: 182 cells, column-major Sunday..Saturday, ending the Saturday of the current local week",
+          "properties": {
+            "days": {
+              "type": "array",
+              "maxItems": 182,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["date", "count", "lightness", "future"],
+                "properties": {
+                  "date": { "$ref": "#/$defs/date" },
+                  "count": { "type": "integer", "minimum": 0 },
+                  "lightness": { "anyOf": [{ "type": "null" }, { "enum": [72, 64, 56, 48] }], "description": "L in hsl(217 70% L%); null draws the empty cell" },
+                  "future": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "plus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active_hours", "concurrency", "cost_usd", "per_project", "per_day"],
+      "properties": {
+        "active_hours": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["global_timeline_hours", "threshold_minutes"],
+          "description": "extract.mjs globalTimelineHours: all main-transcript timestamps merged, split_and_sum at the threshold",
+          "properties": { "global_timeline_hours": { "$ref": "#/$defs/mNumber" }, "threshold_minutes": { "type": "integer", "minimum": 1 } }
+        },
+        "concurrency": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["peak_lanes", "mean_lanes"],
+          "properties": { "peak_lanes": { "$ref": "#/$defs/mInt" }, "mean_lanes": { "$ref": "#/$defs/mNumber" } }
+        },
+        "cost_usd": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["low", "high", "assumed_models", "pricing_source"],
+          "description": "always a range while any model's rate is assumed; low = verified-rate models only, high = all models",
+          "properties": {
+            "low": { "$ref": "#/$defs/mNumber" },
+            "high": { "$ref": "#/$defs/mNumber" },
+            "assumed_models": { "type": "array", "items": { "type": "string" } },
+            "pricing_source": { "type": "string" }
+          }
+        },
+        "per_project": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["project", "sessions", "active_hours", "tokens", "provenance"],
+            "properties": {
+              "project": { "type": "string", "description": "project directory name as stored under projects/ (local payload only)" },
+              "sessions": { "type": "integer", "minimum": 0 },
+              "active_hours": { "type": "number", "minimum": 0 },
+              "tokens": { "type": "integer", "minimum": 0 },
+              "provenance": { "const": "measured" }
+            }
+          }
+        },
+        "per_day": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["date", "sessions", "messages", "tokens", "active_hours", "provenance"],
+            "properties": {
+              "date": { "$ref": "#/$defs/date", "description": "local date" },
+              "sessions": { "type": "integer", "minimum": 0 },
+              "messages": { "type": "integer", "minimum": 0 },
+              "tokens": { "type": "integer", "minimum": 0 },
+              "active_hours": { "type": "number", "minimum": 0 },
+              "provenance": { "const": "measured" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "isoUtc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "prov": { "enum": ["measured", "derived", "estimated", "unknown"] },
+    "unknown": { "type": "object", "additionalProperties": false, "required": ["value", "provenance"], "properties": { "value": { "const": "UNKNOWN" }, "provenance": { "const": "unknown" } } },
+    "mInt": {
+      "anyOf": [
+        { "type": "object", "additionalProperties": false, "required": ["value", "provenance"], "properties": { "value": { "type": "integer", "minimum": 0 }, "provenance": { "enum": ["measured", "derived"] } } },
+        { "$ref": "#/$defs/unknown" }
+      ]
+    },
+    "mIntOrNull": {
+      "anyOf": [
+        { "type": "object", "additionalProperties": false, "required": ["value", "provenance"], "properties": { "value": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] }, "provenance": { "enum": ["measured", "derived"] } } },
+        { "$ref": "#/$defs/unknown" }
+      ]
+    },
+    "mNumber": {
+      "anyOf": [
+        { "type": "object", "additionalProperties": false, "required": ["value", "provenance"], "properties": { "value": { "type": "number", "minimum": 0 }, "provenance": { "$ref": "#/$defs/prov" } } },
+        { "$ref": "#/$defs/unknown" }
+      ]
+    },
+    "mStringOrNull": {
+      "anyOf": [
+        { "type": "object", "additionalProperties": false, "required": ["value", "provenance"], "properties": { "value": { "anyOf": [{ "type": "string" }, { "type": "null" }] }, "provenance": { "enum": ["measured", "derived"] } } },
+        { "$ref": "#/$defs/unknown" }
+      ]
+    },
+    "modelRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "display_name", "tokens", "input", "output", "cache_read", "cache_write", "share_pct"],
+      "properties": {
+        "model": { "type": "string" },
+        "display_name": { "anyOf": [{ "type": "string" }, { "type": "null" }], "description": "DATA_SPEC section 6 map; null when the id is not in it (mod then shows the id)" },
+        "tokens": { "type": "integer", "minimum": 0 },
+        "input": { "type": "integer", "minimum": 0 },
+        "output": { "type": "integer", "minimum": 0 },
+        "cache_read": { "type": "integer", "minimum": 0 },
+        "cache_write": { "type": "integer", "minimum": 0 },
+        "share_pct": { "type": "string", "pattern": "^[0-9]+\\.[0-9]$", "description": "toFixed(1) of tokens / range total * 100, as drawn" }
+      }
+    },
+    "dailyModelTokens": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date", "tokens_by_model"],
+        "properties": { "date": { "$ref": "#/$defs/date" }, "tokens_by_model": { "type": "object" } }
+      }
+    },
+    "terminalRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from_key", "sessions", "messages", "tokens", "longest_session_ms", "active_days", "days_denominator", "longest_streak", "most_active_day", "peak_hour", "favorite_model", "models", "daily_model_tokens", "fun_fact_candidates"],
+      "properties": {
+        "from_key": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/date" }], "description": "UTC from-key (D-10); null for all" },
+        "sessions": { "$ref": "#/$defs/mInt" },
+        "messages": { "$ref": "#/$defs/mInt" },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["total", "input", "output", "cache_read", "cache_write"],
+          "properties": { "total": { "$ref": "#/$defs/mInt" }, "input": { "$ref": "#/$defs/mInt" }, "output": { "$ref": "#/$defs/mInt" }, "cache_read": { "$ref": "#/$defs/mInt" }, "cache_write": { "$ref": "#/$defs/mInt" } }
+        },
+        "longest_session_ms": { "$ref": "#/$defs/mIntOrNull" },
+        "active_days": { "$ref": "#/$defs/mInt" },
+        "days_denominator": { "$ref": "#/$defs/mInt", "description": "7, 30, or the all-time total-days span (D-12)" },
+        "longest_streak": { "$ref": "#/$defs/mInt" },
+        "most_active_day": { "$ref": "#/$defs/mStringOrNull" },
+        "peak_hour": { "$ref": "#/$defs/mIntOrNull" },
+        "favorite_model": { "$ref": "#/$defs/mStringOrNull" },
+        "models": { "type": "array", "items": { "$ref": "#/$defs/modelRow" } },
+        "daily_model_tokens": { "$ref": "#/$defs/dailyModelTokens" },
+        "fun_fact_candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "subject", "multiple", "text"],
+            "properties": {
+              "kind": { "enum": ["tokens", "duration"] },
+              "subject": { "type": "string" },
+              "multiple": { "type": "integer", "minimum": 1 },
+              "text": { "type": "string", "description": "the exact drawn sentence (T-d8)" }
+            }
+          }
+        }
+      }
+    },
+    "desktopRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from_key", "sessions", "messages", "total_tokens", "active_days", "favorite_model", "models", "chart_days", "books_candidates"],
+      "properties": {
+        "from_key": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/date" }], "description": "local cutoff (DD-9); null for all" },
+        "sessions": { "$ref": "#/$defs/mInt" },
+        "messages": { "$ref": "#/$defs/mInt" },
+        "total_tokens": { "$ref": "#/$defs/mInt" },
+        "active_days": { "$ref": "#/$defs/mInt" },
+        "favorite_model": { "$ref": "#/$defs/mStringOrNull" },
+        "models": { "type": "array", "items": { "$ref": "#/$defs/modelRow" }, "description": "after the 0.05% cut (DD-10)" },
+        "chart_days": { "$ref": "#/$defs/dailyModelTokens" },
+        "books_candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["book", "times", "text"],
+            "properties": { "book": { "type": "string" }, "times": { "type": "integer", "minimum": 1 }, "text": { "type": "string", "description": "the exact drawn sentence (D-d6)" } }
+          }
+        }
+      }
+    }
+  }
+}

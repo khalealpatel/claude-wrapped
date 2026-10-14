@@ -1,2 +1,5 @@
 out/
 data/
+reference/raw/
+reference/cli/
+reference/compare/
